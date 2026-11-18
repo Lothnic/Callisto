@@ -797,7 +797,10 @@ mod tests {
         let bridge = Arc::new(Bridge {
             token: String::new(),
             port: 0,
-            connection: tokio::sync::Mutex::new(Some(tx)),
+            connection: tokio::sync::Mutex::new(Some(crate::ExtensionConnection {
+                sender: tx,
+                scoped_reads: false,
+            })),
             pending: tokio::sync::Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             traces: tokio::sync::Mutex::new(HashMap::new()),

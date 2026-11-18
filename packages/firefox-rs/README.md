@@ -89,7 +89,7 @@ consistent action contracts and new browser facilities.
 Shared with the Chromium backend (same names, matching semantics):
 
 - `callisto_extract` — typed rows from a CSS row selector plus field map; optional next-page pagination merges pages.
-- `callisto_run` — up to 40 dependent steps: `navigate`, `click_ref`, `click_role`, `fill_ref`, `fill_role`, `press`, `scroll`, `wait`, `wait_for`, `extract`; 60-second budget.
+- `callisto_run` runs up to 40 dependent steps in a 60-second budget. Use a scoped `wait_for` to verify a write and `read` to return its confirmation.
 - `callisto_batch`, `callisto_submit`, `callisto_page` — smaller dependent-action helpers.
 - `callisto_snapshot`, `callisto_find`, `callisto_scroll`, `callisto_screenshot`, `callisto_press`, `callisto_close`.
 - `callisto_browser` — tabs, windows, containers, cookies, bookmarks, history, downloads, screenshots.
@@ -207,21 +207,42 @@ typed rows rather than a snapshot, so counting and aggregation need one call.
 `callisto_run` executes up to 40 dependent steps in order: `navigate`,
 `click_ref`, `click_role`, `fill_ref`, `fill_role`, `submit_ref`, `submit_role`,
 `select_ref`, `select_role`, `check_ref`, `check_role`, `hover_ref`, `hover_role`,
-`press`, `scroll`, `wait`, `wait_for` and `extract`. Select uses `value`; check
+`press`, `scroll`, `wait`, `wait_for`, `read` and `extract`. Select uses `value`; check
 uses `checked`. Use submit for form submission: synthetic Enter does not invoke
-the browser's native form default. It returns the last extraction and, on request, a
-final snapshot. In trusted mode, native input and extraction pagination retain the same lease.
+the browser's native form default. A run returns the last successful wait as
+`verification`, the last `passage` or `extraction` when requested, and a
+final snapshot if `snapshot:true`. In trusted mode, browser operations retain the same lease.
 Both tools use the same declarative interface as the Chromium
 backend and do not evaluate arbitrary page JavaScript. Steps stop at the first
 failure within a 60-second budget, and earlier steps are not rolled back.
 
-`wait_for` accepts either `text` (up to 500 characters) or a CSS `selector` with
-`state: "visible" | "hidden" | "attached" | "detached"` (default `visible`).
+`wait_for` accepts `text` (up to 500 characters), a CSS `selector` with
+`state: "visible" | "hidden" | "attached" | "detached"` (default `visible`),
+or both `selector` and `text` to require matching text inside a visible element.
 `timeout_ms` is 100–20,000, default 5,000. Waiting runs in the selected document,
 responds to DOM mutations and checks at most every 50 ms for CSS-only changes.
 A navigation-interrupted wait can resume in the new document within the original
 deadline. Interrupted input is never replayed. Revoking sharing cancels pending
 waits immediately.
+
+`callisto_read` returns a contiguous slice of rendered text with its URL and
+title. Give it a CSS `selector` that identifies one visible element, a
+case-insensitive literal `query` to find a phrase, or both. With neither, it reads
+from the top of the page. Copy `text` directly for exact quotations.
+`max_chars` is 256–4,000 (default 800). Truncation flags identify clipped edges,
+and `found:false` indicates a missing phrase. A passage read leaves snapshot refs
+unchanged.
+
+For a known confirmation, a single run can submit the form, wait for its
+visible success message, and return that message with the source URL.
+
+```json
+{"steps":[
+  {"action":"submit","role":"textbox","name":"Preference"},
+  {"action":"wait_for","selector":"#confirmation","text":"Preferences saved: digest"},
+  {"action":"read","selector":"#confirmation"}
+]}
+```
 
 Input samples geometry across two animation frames and waits up to two seconds
 for moving targets and temporary overlays to settle, bounded by the enclosing

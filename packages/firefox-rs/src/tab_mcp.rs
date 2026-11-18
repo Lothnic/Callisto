@@ -35,10 +35,15 @@ use tokio_tungstenite::{
 };
 
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
+struct ExtensionConnection {
+    sender: mpsc::UnboundedSender<Value>,
+    scoped_reads: bool,
+}
+
 struct Bridge {
     token: String,
     port: u16,
-    connection: Mutex<Option<mpsc::UnboundedSender<Value>>>,
+    connection: Mutex<Option<ExtensionConnection>>,
     pending: Mutex<Pending>,
     next_id: AtomicU64,
     traces: Mutex<HashMap<u64, trace::Recorder>>,
@@ -56,6 +61,18 @@ impl Bridge {
         ref_: Option<&str>,
         value: Option<&str>,
     ) -> Result<Value> {
+        self.send_command(session_id, method, ref_, value, false)
+            .await
+    }
+
+    async fn send_command(
+        &self,
+        session_id: u64,
+        method: &str,
+        ref_: Option<&str>,
+        value: Option<&str>,
+        requires_scoped_reads: bool,
+    ) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (send, recv) = oneshot::channel();
         let message =
@@ -64,9 +81,12 @@ impl Bridge {
             // Register and send while holding the connection lock so disconnect
             // cannot drain the pending table between those two operations.
             let connection = self.connection.lock().await;
-            let connection = connection.as_ref().ok_or_else(|| anyhow!("Extension not paired. Call callisto_pair, then connect and share the current tab in the extension."))?;
+            let connection = connection.as_ref().ok_or_else(disconnected)?;
+            if requires_scoped_reads && !connection.scoped_reads {
+                bail!("Update and reload the Callisto extension to read passages or verify text within a selector. No browser action dispatched.");
+            }
             self.pending.lock().await.insert(id, send);
-            if connection.send(message).is_err() {
+            if connection.sender.send(message).is_err() {
                 self.pending.lock().await.remove(&id);
                 bail!("The Firefox extension disconnected");
             }
@@ -94,6 +114,10 @@ impl Bridge {
             Err(_) => Err(anyhow!("Request timed out waiting for the tab; the action may have completed. Inspect the page before retrying.")),
         }
     }
+}
+
+fn disconnected() -> anyhow::Error {
+    anyhow!("Connect in the Callisto extension, then share the intended tab. Use callisto_pair if the extension needs a new pairing code.")
 }
 
 async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
@@ -153,7 +177,10 @@ async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
         {
             return;
         }
-        *connection = Some(tx);
+        *connection = Some(ExtensionConnection {
+            sender: tx,
+            scoped_reads: auth["scopedReads"] == true,
+        });
     }
     loop {
         tokio::select! {
@@ -364,6 +391,17 @@ async fn trace_checkpoint(bridge: &Bridge, session_id: u64) -> Result<Value> {
     Ok(recorder.status())
 }
 
+fn needs_scoped_reads(action: &str, args: &Value) -> bool {
+    action == "read"
+        || (action == "wait_for" && args.get("selector").is_some() && args.get("text").is_some())
+}
+
+fn plan_needs_scoped_reads(steps: &[Value]) -> bool {
+    steps
+        .iter()
+        .any(|step| needs_scoped_reads(step["action"].as_str().unwrap_or_default(), step))
+}
+
 async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> Result<Value> {
     let batch = name == "callisto_batch";
     let steps = args[if batch { "actions" } else { "steps" }]
@@ -377,7 +415,10 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
     }
     let started = std::time::Instant::now();
     let budget = Duration::from_secs(if batch { 10 } else { 60 });
+    let requires_scoped_reads = plan_needs_scoped_reads(steps);
     let mut extraction = None;
+    let mut passage = None;
+    let mut verification = None;
     let mut expected_lease = None;
     for (index, step) in steps.iter().enumerate() {
         let action = step["action"]
@@ -389,11 +430,12 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
             rand::rngs::OsRng.fill_bytes(&mut bytes);
             let nonce: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
             let binding = bridge
-                .call_session(
+                .send_command(
                     client,
                     "input_prepare",
                     None,
                     Some(&json!({"action":"bind","nonce":nonce}).to_string()),
+                    requires_scoped_reads,
                 )
                 .await?;
             let lease = binding["lease_id"]
@@ -447,11 +489,29 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                         )
                         .await?,
                 );
+            } else if ["read", "wait_for"].contains(&action) {
+                let observation = bridge
+                    .send_command(
+                        client,
+                        "page",
+                        None,
+                        Some(&step.to_string()),
+                        requires_scoped_reads,
+                    )
+                    .await?;
+                if action == "read" {
+                    passage = Some(observation);
+                } else {
+                    if observation["matched"] != true {
+                        bail!("Wait did not confirm a match");
+                    }
+                    verification = Some(json!({"step":index + 1,"matched":true}));
+                }
             } else {
-                if !["navigate", "scroll", "wait", "wait_for"].contains(&action) {
+                if !["navigate", "scroll", "wait"].contains(&action) {
                     bail!("Unsupported trusted run step");
                 }
-                let result = bridge
+                bridge
                     .call_session(
                         client,
                         "run",
@@ -459,9 +519,6 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                         Some(&json!({"steps":[step]}).to_string()),
                     )
                     .await?;
-                if result.get("extraction").is_some() {
-                    extraction = Some(result["extraction"].clone());
-                }
             }
             Ok::<(), anyhow::Error>(())
         };
@@ -481,6 +538,12 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
         json!({"completed":steps.len(),"elapsed_ms":started.elapsed().as_millis(),"trusted":true});
     if let Some(extraction) = extraction {
         result["extraction"] = extraction;
+    }
+    if let Some(passage) = passage {
+        result["passage"] = passage;
+    }
+    if let Some(verification) = verification {
+        result["verification"] = verification;
     }
     result["feedback"] = bridge
         .call_session(client, "page", None, Some("{\"action\":\"feedback\"}"))
@@ -593,6 +656,7 @@ async fn call_tool_inner(
         "callisto_hover",
         "callisto_drag",
         "callisto_wait_for",
+        "callisto_read",
         "callisto_wait",
     ]
     .contains(&name)
@@ -600,7 +664,8 @@ async fn call_tool_inner(
             && args.get("ref").is_none())
     {
         let mut input = args.clone();
-        input["action"] = json!(name.trim_start_matches("callisto_"));
+        let action = name.trim_start_matches("callisto_");
+        input["action"] = json!(action);
         if name == "callisto_wait" {
             return bridge
                 .call_session(
@@ -612,7 +677,13 @@ async fn call_tool_inner(
                 .await;
         }
         return bridge
-            .call_session(session_id, "page", None, Some(&input.to_string()))
+            .send_command(
+                session_id,
+                "page",
+                None,
+                Some(&input.to_string()),
+                needs_scoped_reads(action, args),
+            )
             .await;
     }
     match name {
@@ -679,7 +750,13 @@ async fn call_tool_inner(
         }
         "callisto_capabilities" => {
             let mut result = json!({"schemaVersion":1,"backend":"firefox-extension","mode":"connected","snapshot":"dom","sessionModel":"per-client-tab","input":{"click":"synthetic-dom","keyboard":"synthetic-dom","fill":"synthetic-dom","nativeKeyDefaults":false},"capabilities":{"trustedInput":false,"frames":"same-origin","openShadowRoots":true,"upload":true,"existingTabAdoption":true,"cancellation":true,"handoff":true,"trace":true}});
-            let connected = bridge.connection.lock().await.is_some();
+            let (connected, scoped_reads) = {
+                let connection = bridge.connection.lock().await;
+                (
+                    connection.is_some(),
+                    connection.as_ref().is_some_and(|c| c.scoped_reads),
+                )
+            };
             let extension = if connected {
                 bridge
                     .call_session(session_id, "status", None, None)
@@ -689,6 +766,7 @@ async fn call_tool_inner(
                 Value::Null
             };
             result["extensionConnected"] = json!(connected);
+            result["capabilities"]["scopedReads"] = json!(scoped_reads);
             let trusted = bridge.trusted.enabled(session_id);
             result["input"] = if trusted {
                 json!({"click":"webdriver-bidi","keyboard":"webdriver-bidi","fill":"webdriver-bidi","nativeKeyDefaults":true,"status":bridge.trusted.status(session_id)})
@@ -878,11 +956,12 @@ async fn call_tool_inner(
                 bail!("Expected 1–10 actions, bounded to 200,000 bytes");
             }
             bridge
-                .call_session(
+                .send_command(
                     session_id,
                     "batch",
                     None,
                     Some(&serde_json::to_string(steps)?),
+                    plan_needs_scoped_reads(steps),
                 )
                 .await
         }
@@ -903,7 +982,13 @@ async fn call_tool_inner(
                 bail!("Expected 1–40 steps, bounded to 200,000 bytes");
             }
             bridge
-                .call_session(session_id, "run", None, Some(&args.to_string()))
+                .send_command(
+                    session_id,
+                    "run",
+                    None,
+                    Some(&args.to_string()),
+                    plan_needs_scoped_reads(steps),
+                )
                 .await
         }
         "callisto_snapshot" => {
@@ -1310,6 +1395,30 @@ mod tests {
     };
 
     #[tokio::test]
+    async fn old_extension_rejects_plans_using_scoped_reads_before_any_browser_action() {
+        let (bridge, _) = fixture().await;
+        let (sender, mut commands) = mpsc::unbounded_channel();
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender,
+            scoped_reads: false,
+        });
+        for step in [
+            json!({"action":"wait_for","selector":"#confirmation","text":"Saved"}),
+            json!({"action":"read","selector":"#confirmation"}),
+        ] {
+            let arguments = json!({"steps":[{"action":"click","ref":"ax-1"},step]});
+            let error = call_tool(&bridge, 1, "callisto_run", &arguments)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("No browser action dispatched"));
+            assert!(matches!(
+                commands.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+        }
+    }
+
+    #[tokio::test]
     async fn snapshot_rejects_invalid_output_bounds_before_contacting_browser() {
         let (bridge, _) = fixture().await;
         for args in [
@@ -1336,7 +1445,10 @@ mod tests {
         assert_eq!(disconnected["extensionConnected"], false);
         assert_eq!(disconnected["capabilities"]["run"], false);
         let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender: send,
+            scoped_reads: false,
+        });
         for advertised in [
             json!({"trustedInput":false}),
             json!({"run":true,"extract":true,"selectorWait":true,"backgroundWindow":true,"fullBrowserControl":true}),
@@ -1380,7 +1492,10 @@ mod tests {
     async fn deferred_cancellation_prevents_later_dispatch() {
         let (bridge, _) = fixture().await;
         let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender: send,
+            scoped_reads: false,
+        });
         let (mut client, server) = tokio::io::duplex(8192);
         let (read, write) = tokio::io::split(server);
         let task = tokio::spawn(serve_mcp(
@@ -1419,7 +1534,10 @@ mod tests {
     async fn timed_out_extraction_revokes_before_returning() {
         let (bridge, _) = fixture().await;
         let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender: send,
+            scoped_reads: false,
+        });
         let (mut client, server) = tokio::io::duplex(8192);
         let (read, write) = tokio::io::split(server);
         let task = tokio::spawn(serve_mcp(
@@ -1470,7 +1588,10 @@ mod tests {
     async fn human_handoff_does_not_block_another_clients_status() {
         let (bridge, _) = fixture().await;
         let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender: send,
+            scoped_reads: false,
+        });
         let operations = Arc::new(Mutex::new(()));
         let (mut first, server) = tokio::io::duplex(8192);
         let (read, write) = tokio::io::split(server);
@@ -1582,7 +1703,10 @@ mod tests {
     async fn cancellation_revokes_before_returning_and_cleans_pending() {
         let (bridge, _) = fixture().await;
         let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender: send,
+            scoped_reads: false,
+        });
         let (mut client, server) = tokio::io::duplex(8192);
         let (read, write) = tokio::io::split(server);
         let task = tokio::spawn(serve_mcp(
@@ -1624,7 +1748,10 @@ mod tests {
     async fn client_release_is_scoped_to_its_session_on_the_wire() {
         let (bridge, _) = fixture().await;
         let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender: send,
+            scoped_reads: false,
+        });
         let (mut client, server) = tokio::io::duplex(8192);
         let (read, write) = tokio::io::split(server);
         let task = tokio::spawn(serve_mcp(

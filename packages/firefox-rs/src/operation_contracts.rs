@@ -67,26 +67,32 @@ fn contract(op: &str) -> Option<&'static Value> {
 pub struct Invalid {
     pub field: String,
     pub expected: String,
+    repair: Option<&'static str>,
 }
 impl std::fmt::Display for Invalid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Invalid {}: {}. No browser action dispatched.",
-            self.field, self.expected
-        )
+        write!(f, "Invalid {}: {}.", self.field, self.expected)?;
+        if let Some(repair) = self.repair {
+            write!(f, " {repair}")?;
+        }
+        write!(f, " No browser action dispatched.")
     }
 }
 impl std::error::Error for Invalid {}
 impl Invalid {
     pub fn details(&self) -> Value {
-        json!({"code":"invalid_arguments","field":self.field,"expected":self.expected,"dispatch":"not_dispatched"})
+        let mut result = json!({"code":"invalid_arguments","field":self.field,"expected":self.expected,"dispatch":"not_dispatched"});
+        if let Some(repair) = self.repair {
+            result["repair"] = json!(repair);
+        }
+        result
     }
 }
 fn invalid(path: &str, expected: impl Into<String>) -> anyhow::Error {
     Invalid {
         field: path.into(),
         expected: expected.into(),
+        repair: None,
     }
     .into()
 }
@@ -147,14 +153,47 @@ pub fn normalize(name: &str, args: &Value) -> Result<Value> {
                 input = input["spec"].clone();
             }
             alias_value(canonical, &mut input, &path)?;
-            validate(contract(canonical).unwrap(), &input, &path)?;
+            validate_operation(canonical, contract(canonical).unwrap(), &input, &path)?;
             input["action"] = json!(canonical);
             *step = input;
         }
     }
-    validate(schema, &normalized, "args")?;
+    validate_operation(op, schema, &normalized, "args")?;
     Ok(normalized)
 }
+
+fn validate_operation(op: &str, schema: &Value, input: &Value, path: &str) -> Result<()> {
+    validate(schema, input, path).map_err(|mut error| {
+        if let Some(invalid) = error.downcast_mut::<Invalid>() {
+            let field = invalid.field.rsplit('.').next().unwrap_or_default();
+            invalid.repair = match (op, field) {
+                ("browser", "action") => Some(
+                    r#"Set action to the intended operation, for example {"action":"tabs_list"} to list tabs."#,
+                ),
+                ("check", "checked") => Some(
+                    r#"Set checked to true or false. Example: {"ref":"ax-123","checked":true}."#,
+                ),
+                ("press", "ref" | "role" | "name" | "selector") => Some(
+                    r#"Press acts on the focused control. Pass only {"key":"Enter"}, or use submit with a target to submit a form."#,
+                ),
+                _ => None,
+            };
+        }
+        error
+    })?;
+    if op == "wait_for"
+        && input.get("selector").is_some()
+        && input.get("text").is_some()
+        && input.get("state").is_some_and(|state| state != "visible")
+    {
+        return Err(invalid(
+            &format!("{path}.state"),
+            "omit state or set it to visible when matching text within a selector",
+        ));
+    }
+    Ok(())
+}
+
 fn alias_value(op: &str, input: &mut Value, path: &str) -> Result<()> {
     if op == "fill" {
         if let Some(text) = input.get("text").cloned() {

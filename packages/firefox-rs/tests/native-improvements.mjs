@@ -15,12 +15,17 @@ const server=createServer((_req,res)=>{res.setHeader('Content-Type','text/html')
 <header><a href="#main">Home navigation</a></header><aside><button>Unrelated sidebar</button></aside>
 <main id="main"><h1>Local fixture</h1><p id="fact">Original fact</p><form onsubmit="event.preventDefault();document.querySelector('#fact').textContent='Submitted '+entry.value">
 <label>Entry<input id="entry"></label><label>Secret<input type="password" id="secret"></label><button type="submit">Submit entry</button></form>
+<section id="quote"><p>We ship <strong>[Pro]</strong> plans only.</p><p>Orders open Friday.</p></section>
+<p>Preferences saved: archive</p>
+<form onsubmit="event.preventDefault();window.saves++;const selected=preference.value;setTimeout(()=>confirmation.textContent='Preferences saved: '+selected,150)">
+<label>Preference<input id="preference"></label><button type="submit">Save preference</button></form>
+<p id="confirmation">Waiting for submission</p><p hidden>Preferences saved: digest</p>
 <label>Search by<select id="choice"><option value="all">All fields</option><option value="ti">Title</option></select></label>
 <button id="count" onclick="window.count=(window.count||0)+1">Count</button>
 <div id="source" draggable="true" role="button" aria-label="Drag source" style="width:80px;height:40px;background:orange">Source</div>
 <div id="drop" role="button" aria-label="Drop target" style="width:120px;height:60px;background:lightblue">Drop</div>
 <button id="prompt" onclick="document.querySelector('#fact').textContent=prompt('Fixture prompt','default')">Open prompt</button>
-</main><script>window.count=0;source.ondragstart=e=>e.dataTransfer.setData('text/plain','fixture');drop.ondragover=e=>e.preventDefault();drop.ondrop=e=>{e.preventDefault();window.dropped=e.dataTransfer.getData('text/plain')};</script>`);});
+</main><script>window.count=0;window.saves=0;source.ondragstart=e=>e.dataTransfer.setData('text/plain','fixture');drop.ondragover=e=>e.preventDefault();drop.ondrop=e=>{e.preventDefault();window.dropped=e.dataTransfer.getData('text/plain')};</script>`);});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`;
 let client,fixture;const checks=[];
 const check=async(name,work)=>{await work();checks.push(name);console.log('PASS '+name);};
@@ -30,6 +35,7 @@ try{
  const catalog=(await client.request('tools/list')).tools;assert(catalog.some(t=>t.name==='callisto_dialog'));assert(!catalog.some(t=>t.name==='callisto'));
  fixture=new ZenFixture(client,{kind:process.env.CALLISTO_TEST_BROWSER||'firefox',promptBehavior:'ignore'});await fixture.start(url);
  const call=(op,args={})=>fixture.call('callisto_'+op,args);
+ const compact=async(op,args)=>value(await client.callTool({name:'callisto',arguments:{op,args}}));
  await call('input',{action:'disable'});
  await check('invalid later step dispatches no earlier write',async()=>{
   const result=await client.callTool({name:'callisto_run',arguments:{steps:[{action:'click',role:'button',name:'Count'},{action:'fill',role:'textbox',name:'Entry'}]}});
@@ -38,6 +44,40 @@ try{
  await check('canonical actions, legacy fill aliases, and option labels',async()=>{
   const result=await call('run',{steps:[{action:'fill',role:'textbox',name:'Entry',text:'one registry'},{action:'select',role:'combobox',name:'Search by',value:'Title'},{action:'submit',role:'textbox',name:'Entry'}]});
   assert.equal(result.completed,3);assert(result.feedback.document_revision);assert.equal(await fixture.script('return choice.value'),'ti');assert.equal(await fixture.script('return fact.textContent'),'Submitted one registry');
+ });
+ await check('passages preserve rendered source text and bounded literal matches',async()=>{
+  assert.equal((await call('capabilities')).capabilities.scopedReads,true);
+  const read=await compact('read',{selector:'#quote',query:'[pro]'});
+  assert.equal(read.text,await fixture.script('return document.querySelector("#quote").innerText'));
+  assert(read.text.includes('We ship [Pro] plans only.'));
+  assert.equal(read.url,url);
+  assert.equal(read.title,'Native contracts fixture');
+  assert.equal((await call('read',{selector:'#quote',query:'absent'})).found,false);
+  await assert.rejects(()=>call('read',{selector:'form'}),/exactly one visible/);
+  await fixture.script('document.querySelector("#quote").textContent="😀".repeat(300)+"[Pro]"+"😀".repeat(300)');
+  const excerpt=await call('read',{selector:'#quote',query:'[Pro]',max_chars:256});
+  assert(excerpt.text.includes('[Pro]') && excerpt.text.length<=256);
+  assert(excerpt.truncated_before && excerpt.truncated_after);
+  assert.equal(excerpt.text,Buffer.from(excerpt.text).toString());
+ });
+ const saveAndVerify=async (setting, tool, writes)=>{
+  const confirmation='Preferences saved: '+setting;
+  const result=await tool('run',{steps:[
+    {action:'fill',role:'textbox',name:'Preference',value:setting},
+    {action:'submit',role:'textbox',name:'Preference'},
+    {action:'wait_for',selector:'#confirmation',text:confirmation,timeout_ms:2000},
+    {action:'read',selector:'#confirmation',query:confirmation}
+  ]});
+  assert.deepEqual(result.verification,{step:3,matched:true});
+  assert.equal(result.passage.text,confirmation);
+  assert.equal(result.passage.url,url);
+  assert.equal(result.snapshot,undefined);
+  assert.equal(await fixture.script('return window.saves'),writes);
+ };
+ await check('compact run verifies a delayed write inside the intended region',async()=>{
+  await assert.rejects(()=>call('wait_for',{selector:'#confirmation',text:'Preferences saved: archive',timeout_ms:120}),/timed out|deadline/);
+  await assert.rejects(()=>call('wait_for',{selector:'#confirmation',text:'Preferences saved: digest',timeout_ms:120}),/timed out|deadline/);
+  await saveAndVerify('digest',compact,1);
  });
  let sourceRef;
  await check('focused observations, independent diffs, and bounded refs',async()=>{
@@ -65,6 +105,9 @@ try{
   assert.equal((await call('browser',{action:'tab_resolve',tab_name:'work-form'})).id,fixture.tabId);
  });
  await call('input',{action:'enable',endpoint:fixture.endpoint});
+ await check('trusted run verifies the same scoped confirmation without a snapshot',async()=>{
+  await saveAndVerify('archive',call,2);
+ });
  await check('trusted drag performs native pointer input',async()=>{
   await fixture.script("source.draggable=false;window.dragState={down:false,completed:0};source.onpointerdown=e=>{if(e.isTrusted)dragState.down=true};drop.onpointerup=e=>{if(e.isTrusted&&dragState.down){dragState.completed++;dragState.down=false}}");
   const snapshot=await call('snapshot');const target=label=>snapshot.text.split('\n').find(l=>l.includes('"'+label+'"')).match(/\[(ax-\d+)\]/)[1];

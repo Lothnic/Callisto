@@ -32,9 +32,9 @@ impl Profile {
 
 pub fn instructions(profile: Profile) -> &'static str {
     if profile == Profile::Full {
-        "Callisto controls Firefox/Zen through the extension's tab lease. Compose named tools in the host's Code Mode when available. Inspect once, perform dependent actions with run, and extract only needed fields. Standalone and run actions share fields: fill uses value; targets use ref or exact role and name. Prefer bounded wait_for conditions over polling and submit over synthetic Enter. Action feedback identifies the document and navigation state; snapshot supports focus, scoped diff and pagination. Never repeat an uncertain write: inspect first. Tool selection does not grant browser permissions."
+        "Start on the shared Firefox/Zen tab. Compose named tools in Code Mode or use run. Inspect once, submit, and wait_for with selector and text to verify confirmation in that region. Use read for exact passages with source URLs, extract for rows, and focused snapshots when you need controls. Use fill value and target by ref or exact role and name. Check status for connection problems; pair only when setting up a disconnected runtime. Inspect before retrying an uncertain write."
     } else {
-        "Call callisto with {op,args}. Use run for dependent actions and extract for typed rows. Run steps use the same names and fields as standalone operations: {action:'fill',ref:'ax-123',value:'text'}. Prefer wait_for over polling. Use help for one operation's contract, not the full catalog. Observe with focused snapshots or scoped diff. Never repeat an uncertain write: inspect first. Existing tab sharing and permissions apply."
+        "Start on the shared tab with the page operation you need. Use {op,args}. Navigate takes url; fill takes value and a ref or exact role and name. Compose dependent actions with run using the same fields. Verify a write with {action:'wait_for',selector:'#confirmation',text:'Saved'} in that run. Use read for verbatim rendered text with its URL, extract for rows, and snapshot for controls. Check status for connection problems; pair only when setting up a disconnected runtime. Inspect before retrying an uncertain write."
     }
 }
 
@@ -52,7 +52,7 @@ pub fn advertised(full: &Value, profile: Profile) -> Value {
     }));
     json!([{
         "name":"callisto",
-        "description":"Control Firefox/Zen through its shared tab. Pass operation fields in args. Start with status or pair. Navigate: {op:'navigate',args:{url:'https://example.com'}}. Observe: {op:'snapshot',args:{max_chars:6000}}. Act: {op:'run',args:{steps:[{action:'click',ref:'ax-1'}],snapshot:false}}. Get any operation's parameters with {op:'help',args:{op:'run'}}. Use run for dependent actions and extract for rows. Existing sharing, permissions, input mode and cancellation apply. Inspect after uncertain errors before retrying.",
+        "description":"Control an already shared Firefox/Zen tab with {op,args}. Start with snapshot for controls or read for exact text: {op:'read',args:{query:'phrase'}}. Use run for dependent actions and verify a write in the same run with {action:'wait_for',selector:'#confirmation',text:'Saved'}. Use help with args.op only when needed. Check status for connection problems; pair is for setup. Inspect before retrying an uncertain write.",
         "inputSchema":{
             "type":"object",
             "properties":{

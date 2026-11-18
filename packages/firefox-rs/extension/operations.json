@@ -12,6 +12,7 @@
     "scroll",
     "wait",
     "wait_for",
+    "read",
     "extract",
     "drag"
   ],
@@ -440,6 +441,33 @@
       }
     },
     {
+      "name": "callisto_read",
+      "description": "Read one contiguous passage of rendered text with its source URL and title. Use selector for one visible element, query to center the passage on a literal phrase, or both. Copy text directly for exact quotes. Does not refresh snapshot refs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 4000,
+            "default": 800
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "callisto_extract",
       "description": "Read structured rows from the shared page using CSS selectors: a row selector plus a field map. Optionally follow a next-page control and merge pages. Returns typed rows, not a snapshot, so counting and aggregation need one call.",
       "inputSchema": {
@@ -516,7 +544,7 @@
     },
     {
       "name": "callisto_run",
-      "description": "Execute 1\u201340 steps using the same actions and fields as standalone tools. All steps are validated before dispatch. Returns compact final page feedback, the last extraction and an optional snapshot. Stops on failure; earlier actions are not rolled back. Never replay uncertain writes.",
+      "description": "Execute 1\u201340 steps using the same actions and fields as standalone tools. After submission, wait_for with selector and text verifies visible confirmation in that scope. Add read for quoted evidence or extract for rows. Returns compact feedback and the last wait, passage or extraction when used. Set snapshot:true only when you need fresh refs. Stops at the first failure. Never replay uncertain writes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -983,7 +1011,7 @@
     },
     {
       "name": "callisto_wait_for",
-      "description": "Wait within the runtime for text or a CSS selector state; avoids repeated agent polling. Read-only waits may continue across navigation.",
+      "description": "Wait for text, a CSS selector state, or text within a visible CSS selector. Combine selector and text to verify a specific confirmation after a write. Text matching ignores case. Read-only waits may continue across navigation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1014,7 +1042,7 @@
         },
         "required": [],
         "additionalProperties": false,
-        "oneOf": [
+        "anyOf": [
           {
             "required": [
               "text"

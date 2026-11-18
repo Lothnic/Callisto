@@ -23,6 +23,8 @@ test('compact discovery, native compatibility and full clients share one relay',
   assert.equal(invalid.structuredContent.dispatch,'not_dispatched');
   const compactTools=(await compact.request('tools/list')).tools,fullTools=(await full.request('tools/list')).tools;
   assert.deepEqual(compactTools.map(t=>t.name),['callisto']);assert(fullTools.some(t=>t.name==='callisto_dialog'));
+  assert.match(compactTools[0].description,/already shared/);
+  assert.match(compact.initialization.instructions,/pair only when setting up a disconnected runtime/);
   assert.ok(JSON.stringify(compactTools).length*8<JSON.stringify(fullTools).length);
   const run=decode(await compact.callTool({name:'callisto',arguments:{op:'help',args:{op:'run'}}}));
   assert.deepEqual(run.args_schema,fullTools.find(t=>t.name==='callisto_run').inputSchema);
@@ -36,6 +38,18 @@ test('compact discovery, native compatibility and full clients share one relay',
    const native=await full.callTool({name:'callisto_snapshot',arguments:args});
    const routed=await compact.callTool({name:'callisto',arguments:{op:'snapshot',args}});
    assert.deepEqual(routed,native);assert.equal(routed.isError,true);
+  }
+  for (const [op, args, field, hint] of [
+    ['browser', {}, 'args.action', /"action":"tabs_list"/],
+    ['run', {steps:[{action:'check',ref:'ax-1'}]}, 'args.steps[0].checked', /"checked":true/],
+    ['run', {steps:[{action:'press',key:'Enter',ref:'ax-1'}]}, 'args.steps[0].ref', /"key":"Enter"/],
+  ]) {
+    const result = await compact.callTool({name:'callisto',arguments:{op,args}});
+    assert.equal(result.structuredContent.field,field);
+    assert.equal(result.structuredContent.dispatch,'not_dispatched');
+    assert.match(result.structuredContent.repair,hint);
+    assert(result.content[0].text.includes(result.structuredContent.repair));
+    assert.deepEqual(result,await full.callTool({name:'callisto_'+op,arguments:args}));
   }
   for(const args of [{op:'relay/shutdown'},{op:'navigate',url:'https://example.com'},{op:'help',args:{op:'made_up'}},{op:'run',args:[]}]){
    assert.equal((await compact.callTool({name:'callisto',arguments:args})).isError,true);

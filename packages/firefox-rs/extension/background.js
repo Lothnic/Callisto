@@ -45,7 +45,7 @@ async function pair(code) {
   let resolvePair, rejectPair;
   const confirmation = new Promise((resolve, reject) => { resolvePair = resolve; rejectPair = reject; });
   const timer = setTimeout(() => { rejectPair(new Error('Pairing timed out. Check that the MCP process is running.')); ws.close(); }, 6000);
-  ws.onopen = () => ws.send(JSON.stringify({type:'pair',protocol:2,token:match[2]}));
+  ws.onopen = () => ws.send(JSON.stringify({type:'pair',protocol:2,token:match[2],scopedReads:true}));
   ws.onclose = () => { rejectPair(new Error('Pairing rejected or connection closed. Check the code and try again.')); if (socket === ws) { paired = false; socket = null; void stop(true); reconnectLater(); } };
   ws.onerror = () => { rejectPair(new Error('Cannot connect to the local Callisto process.')); if (socket === ws) { paired = false; void stop(true); } };
   ws.onmessage = async event => {
@@ -516,6 +516,8 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     deadline = Math.min(deadline, started + 60000);
     let completed = 0;
     let extraction = null;
+    let passage = null;
+    let verification = null;
     for (const step of steps) {
       if (chosen !== selected || owner !== ownership || socket !== connection) throw new Error('Tab sharing changed during the run.');
       if (Date.now() >= deadline) throw new Error(`Run stopped at step ${completed + 1}: 60-second budget exceeded.`);
@@ -528,7 +530,11 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
         } else if (step.action === 'wait_for') {
           const timeout = step.timeout_ms ?? 5000;
           if (!Number.isInteger(timeout) || timeout < 100 || timeout > 20000) throw new Error('wait_for timeout_ms must be an integer from 100 to 20000.');
-          await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, Math.min(deadline, Date.now()+timeout));
+          const result = await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, Math.min(deadline, Date.now()+timeout));
+          if (result.matched !== true) throw new Error('Wait did not confirm a match.');
+          verification = {step:completed + 1,matched:true};
+        } else if (step.action === 'read') {
+          passage = await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, deadline);
         } else if (step.action === 'extract') {
           extraction = await executeCommand({ method: 'extract', value: JSON.stringify(Object.fromEntries(Object.entries(step).filter(([key])=>key!=='action'))) }, connection, deadline);
         } else if (step.action === 'navigate') command = { method: 'navigate', value: step.url };
@@ -549,7 +555,13 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
       }
     }
     const feedback=await executeCommand({method:'page',value:JSON.stringify({action:'feedback'})},connection,deadline).catch(()=>({unavailable:true,needs_observation:true}));
-    return { completed, elapsed_ms: Date.now() - started,feedback, ...(extraction ? { extraction } : {}), ...(args.snapshot ? { snapshot: await executeCommand({ method: 'snapshot' }, connection, deadline) } : {}) };
+    return {
+      completed, elapsed_ms:Date.now() - started, feedback,
+      ...(verification ? {verification} : {}),
+      ...(passage ? {passage} : {}),
+      ...(extraction ? {extraction} : {}),
+      ...(args.snapshot ? {snapshot:await executeCommand({method:'snapshot'},connection,deadline)} : {}),
+    };
   }
   if (request.method === 'batch') {
     return executeCommand({method:'run',value:JSON.stringify({steps:JSON.parse(request.value),snapshot:true})},connection,deadline);

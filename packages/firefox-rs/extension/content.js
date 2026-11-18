@@ -351,12 +351,18 @@
     const timeout = args.timeout_ms ?? 5000;
     if (!Number.isInteger(timeout) || timeout < 100 || timeout > 20000) throw new Error('wait_for timeout_ms must be an integer from 100 to 20000.');
     const bySelector = args.selector !== undefined;
+    const byText = args.text !== undefined;
     const state = args.state ?? 'visible';
     if (bySelector) {
       if (typeof args.selector !== 'string' || !args.selector || args.selector.length > 500) throw new Error('wait_for requires a selector (1-500 characters).');
       if (!['visible','hidden','attached','detached'].includes(state)) throw new Error('Invalid wait state.');
       try { queryDeep(document,args.selector); } catch { throw new Error('Invalid wait selector.'); }
-    } else if (typeof args.text !== 'string' || !args.text || args.text.length > 500) throw new Error('wait_for requires text (1-500 characters) or a selector.');
+      if (byText && state !== 'visible') throw new Error('Text within a selector requires state visible.');
+    }
+    if ((!bySelector || byText) && (typeof args.text !== 'string' || !args.text || args.text.length > 500)) {
+      throw new Error('wait_for requires text (1-500 characters) or a selector.');
+    }
+    const needle = byText ? args.text.toLowerCase() : null;
     const deadline = Math.min(commandDeadline, Date.now() + timeout);
     return new Promise((resolve, reject) => {
       let timer, observer;
@@ -371,9 +377,14 @@
         if (Date.now() >= deadline) return finish('wait_for timed out; inspect the page before retrying.');
         let matched;
         if (bySelector) {
-          const el = queryDeep(document,args.selector)[0];
-          matched = state === 'attached' ? !!el : state === 'detached' ? !el : state === 'visible' ? !!el && visible(el) : !el || !visible(el);
-        } else matched = (document.body?.innerText || '').toLowerCase().includes(args.text.toLowerCase());
+          const matches = queryDeep(document,args.selector);
+          if (byText) {
+            matched = matches.some(el => visible(el) && (el.innerText ?? '').toLowerCase().includes(needle));
+          } else {
+            const el = matches[0];
+            matched = state === 'attached' ? !!el : state === 'detached' ? !el : state === 'visible' ? !!el && visible(el) : !el || !visible(el);
+          }
+        } else matched = (document.body?.innerText || '').toLowerCase().includes(needle);
         if (matched) return finish();
         timer = setTimeout(check, Math.min(50, Math.max(0, deadline - Date.now())));
       };
@@ -382,6 +393,42 @@
       observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,characterData:true});
       check();
     });
+  }
+  function readPassage(args) {
+    const limit = args.max_chars ?? 800;
+    if (!Number.isInteger(limit) || limit < 256 || limit > 4000) {
+      throw new Error('read max_chars must be an integer from 256 to 4000.');
+    }
+    let scope = document.body;
+    if (args.selector !== undefined) {
+      if (typeof args.selector !== 'string' || !args.selector || [...args.selector].length > 500) {
+        throw new Error('read selector must be 1–500 characters.');
+      }
+      let matches;
+      try { matches = queryDeep(document,args.selector).filter(visible); }
+      catch { throw new Error('Invalid read selector.'); }
+      if (matches.length !== 1) throw new Error('read selector must match exactly one visible element.');
+      [scope] = matches;
+    }
+    const source = {url:location.href,title:withoutTitleMarker(document.title)};
+    const rendered = scope?.innerText;
+    if (typeof rendered !== 'string') throw new Error('This scope does not expose rendered text.');
+    let start = 0;
+    if (args.query !== undefined) {
+      if (typeof args.query !== 'string' || !args.query || [...args.query].length > 100) {
+        throw new Error('read query must be 1–100 characters.');
+      }
+      const literal = args.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = new RegExp(literal,'iu').exec(rendered);
+      if (!match) return {...source,found:false};
+      const contextBefore = Math.floor((limit - match[0].length) / 2);
+      start = Math.max(0, Math.min(match.index - contextBefore, rendered.length - limit));
+    }
+    let end = Math.min(start + limit,rendered.length);
+    // Keep the excerpt contiguous without splitting a surrogate pair at its edges.
+    if (rendered.charCodeAt(start) >= 0xDC00 && rendered.charCodeAt(start) <= 0xDFFF) start++;
+    if (rendered.charCodeAt(end - 1) >= 0xD800 && rendered.charCodeAt(end - 1) <= 0xDBFF) end--;
+    return {...source,found:true,text:rendered.slice(start,end),truncated_before:start>0,truncated_after:end<rendered.length};
   }
   // Structured extraction. Keep behaviour identical to extract.ts in the
   // Chromium backend; both are covered by the shared contract tests.
@@ -517,6 +564,7 @@
           }finally{clearTimeout(timer);pendingRequests.delete(controller);}
         }
         if (args.action === 'wait_for') return {value:await waitFor(args,deadline)};
+        if (args.action === 'read') return {value:readPassage(args)};
         if (args.action === 'press') {
           if(typeof args.key!=='string' || args.key.length>40)throw new Error('Invalid key.');
           const parts=args.key.split('+'),key=parts.pop();
