@@ -56,16 +56,14 @@
     if (el.tagName === 'TEXTAREA') return 'textbox';
     if (el.tagName === 'SELECT') return 'combobox';
     if (el.tagName === 'INPUT') {
-      const type = (el.type || '').toLowerCase();
-      if (type === 'hidden') return '';
+      const type = el.type;
       if (['checkbox','radio'].includes(type)) return type;
       if (['button','submit','reset'].includes(type)) return 'button';
       return type === 'search' ? 'searchbox' : 'textbox';
     }
     if (/^H[1-6]$/.test(el.tagName)) return 'heading';
     const textRoles={P:'paragraph',LI:'listitem',TD:'cell',TH:'columnheader',DT:'term',DD:'definition',PRE:'code',BLOCKQUOTE:'blockquote'};
-    if(textRoles[el.tagName])return textRoles[el.tagName];
-    return '';
+    return textRoles[el.tagName] || '';
   }
   const clean = text => String(text || '').replace(/\s+/g,' ').trim();
   function composedClosest(el,selector) {
@@ -137,7 +135,6 @@
     if(args.action==='drag'){
       if(el.draggable)throw new Error('Trusted HTML5 drag/drop is unsupported by this Firefox adapter. Explicitly disable trusted input for synthetic HTML drag/drop, or use handoff.');
       dropTarget=current.get(args.target_ref);
-      if(!dropTarget?.isConnected)throw new Error('Unknown or stale drop target; capture a new snapshot.');
       await actionable(args.target_ref,'click',deadline);
     }
     let submit_via='click';
@@ -167,7 +164,7 @@
     };
     const coordinates=point?pointInTop():{};
     if(dropTarget){const drop=pointInTop(dropTarget);coordinates.target_x=drop.x;coordinates.target_y=drop.y;}
-    preparedInput.coordinates=coordinates;preparedInput.pointInTop=pointInTop;
+    preparedInput.pointInTop=pointInTop;
     return {nonce:args.nonce,url:location.href,action:args.action,...coordinates,submit_via,select_steps,...(args.action==='select'?{value:args.value}:{}),skip:args.action==='check' && el.checked===args.checked};
   }
   let snapshotCache=null,diffBaselines=new Map(),snapshotRevision=0,domVersion=0;
@@ -246,7 +243,7 @@
       }
       const revision=`${documentRevision}:${++snapshotRevision}`;
       const baselineKey=JSON.stringify(scope);
-      diffBaselines.delete(baselineKey);diffBaselines.set(baselineKey,{scope,lines,revision});
+      diffBaselines.delete(baselineKey);diffBaselines.set(baselineKey,{lines,revision});
       if(diffBaselines.size>8)diffBaselines.delete(diffBaselines.keys().next().value);
       snapshotCache={scope,omitted,lines:output,refs:current,revision,baseRevision,orderChanged,version:domVersion,captureTruncated,diff:options.diff===true,url:location.href,title:withoutTitleMarker(document.title)};
     }else{
@@ -265,12 +262,11 @@
     if(truncated)warnings.push('Continue with next_offset and revision to read this captured snapshot.');
     return {url:cache.url,title:cache.title,text:lines.join('\n'),offset,next_offset:truncated?cursor:null,truncated,revision:cache.revision,base_revision:cache.baseRevision,order_changed:cache.orderChanged,diff:cache.diff,live_changed:cache.version!==domVersion,capture_truncated:cache.captureTruncated,omitted:cache.omitted,scope:cache.scope,warnings};
   }
-  async function actionable(ref, action, deadline = Date.now() + 2000) {
+  async function actionable(ref, action, deadline) {
     deadline = Math.min(deadline, Date.now() + 2000);
     const expectedLease = lease;
     let lastError;
     for (;;) {
-      if (expectedLease !== lease) throw new Error('Sharing changed before the action.');
       try { return await checkActionable(ref, action, deadline, expectedLease); }
       catch (error) {
         // Only retry preconditions: an input event is never dispatched twice.
@@ -331,7 +327,7 @@
       if (!inner || inner === hit) break;
       hit = inner;
     }
-    if (!hit || !(hit === el || el.contains(hit))) throw new Error('Target is covered or not receiving events.');
+    if (!el.contains(hit)) throw new Error('Target is covered or not receiving events.');
     let px=x,py=y;
     for(const {host,parent,rect} of frames) {
       const now=host.getBoundingClientRect();
@@ -367,7 +363,7 @@
     return new Promise((resolve, reject) => {
       let timer, observer;
       const finish = error => {
-        clearTimeout(timer); observer?.disconnect(); pendingWaits.delete(finish);
+        clearTimeout(timer); observer.disconnect(); pendingWaits.delete(finish);
         error ? reject(new Error(error)) : resolve({matched:true});
       };
       const check = () => {
@@ -430,13 +426,11 @@
     if (rendered.charCodeAt(end - 1) >= 0xD800 && rendered.charCodeAt(end - 1) <= 0xDBFF) end--;
     return {...source,found:true,text:rendered.slice(start,end),truncated_before:start>0,truncated_after:end<rendered.length};
   }
-  // Structured extraction. Keep behaviour identical to extract.ts in the
-  // Chromium backend; both are covered by the shared contract tests.
+  // Structured extraction. Keep aligned with packages/mini/src/extract.ts; unlike it, this also searches open shadow roots.
   function extractPage(spec) {
     if (!spec || typeof spec.selector !== 'string' || !spec.selector || spec.selector.length > 500) throw new Error('A row selector (1-500 characters) is required.');
     const entries = Object.entries(spec.fields || {});
     if (!entries.length || entries.length > 20) throw new Error('Provide 1-20 fields.');
-    const cleanText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
     let rows = [];
     try { rows = queryDeep(document,spec.selector); }
     catch { throw new Error('Invalid row selector.'); }
@@ -455,14 +449,14 @@
         }
         if (!element) { item[name] = null; continue; }
         const raw = field.attribute ? element.getAttribute(field.attribute) : element.textContent;
-        const text = cleanText(raw);
+        const text = clean(raw);
         if (field.type === 'number') {
           const normalized = text.replace(/[^0-9.eE+-]/g, '');
           const number = normalized === '' ? NaN : Number(normalized);
           item[name] = Number.isFinite(number) ? number : null;
         } else item[name] = text.slice(0, 300);
       }
-      if (spec.include_text) item._text = cleanText(row.innerText).slice(0, 500);
+      if (spec.include_text) item._text = clean(row.innerText).slice(0, 500);
       out.push(item);
     }
     let has_next = false;

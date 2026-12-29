@@ -41,7 +41,7 @@ try{
  await save();
  runs:for(let round=0;round<repetitions;round++)for(let index=0;index<selected.length;index++)for(const engine of (round+index)%2?['browse','zen']:['zen','browse']){
   if(rows.reduce((s,r)=>s+(r.usage?.input_tokens||0)+(r.usage?.output_tokens||0),0)>=4000000)throw Error('Account reported-token guard reached');
-  const task=selected[index],caseRow=fixture.createCase(task.id,engine,round),prepStart=performance.now(),prefix=await prepare(engine,caseRow),preparationMs=performance.now()-prepStart;
+  const task=selected[index],caseRow=fixture.createCase(task.id),prepStart=performance.now(),prefix=await prepare(engine,caseRow),preparationMs=performance.now()-prepStart;
   const session=await new HostSession(engine==='zen'?client:browse.client,catalogs[engine],{maxCalls:35,preserveInitialization:true}).start(join(state,'host.sock'));
   const backend=engine==='zen'?'Use compact Callisto with op/args. Full browser control is enabled in this owned fixture. browser tabs_list/tab_select manage the task tabs. Input is synthetic DOM; do not change input mode.':`Use the existing browse tab ${browse.tab}; tabs/execute can inspect the receipt popup and return to that portal tab.`;
   const prompt='Complete this task in the signed-in local test account using ONLY browser MCP tools. The account is already signed in. Inspect the page, act, and verify. Do not use HTTP clients, fetch, network replay, API endpoints, local files, shell, other agents or non-browser tools. Stay inside '+prefix+'. Do not change input mode, permissions or runtime settings. Do not repeat uncertain writes: inspect first. End with JSON {"answer":"concise result"}. Maximum 35 browser MCP calls. '+backend+'\nTask: '+task.instruction;

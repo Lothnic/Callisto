@@ -5,7 +5,7 @@ import hashlib
 import platform
 import subprocess
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,25 +13,6 @@ from typing import Any
 from . import __version__
 from .stats import summarize
 from .types import EvalTask, TaskResult
-
-
-@dataclass(frozen=True)
-class RunManifest:
-    schema_version: int
-    run_id: str
-    benchmark: str
-    subset: str
-    callisto_commit: str
-    dirty_worktree: bool
-    model: str
-    provider: str
-    eval_version: str
-    python_version: str
-    os: str
-    started_at: str
-    seed: int
-    max_tasks: int | None
-    max_cost: float
 
 
 def _git(args: list[str]) -> str:
@@ -51,9 +32,9 @@ def current_manifest(
     seed: int,
     max_tasks: int | None,
     max_cost: float,
-) -> RunManifest:
+) -> dict[str, Any]:
     status = _git(["status", "--porcelain"])
-    return RunManifest(
+    return dict(
         schema_version=1,
         run_id=run_id,
         benchmark=benchmark,
@@ -73,15 +54,10 @@ def current_manifest(
 
 
 class ArtifactWriter:
-    def __init__(self, out_dir: Path, manifest: RunManifest) -> None:
+    def __init__(self, out_dir: Path, manifest: dict[str, Any]) -> None:
         self.out_dir = out_dir
-        self.manifest = manifest
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        (self.out_dir / "audit").mkdir(exist_ok=True)
-        (self.out_dir / "screenshots").mkdir(exist_ok=True)
-        (self.out_dir / "snapshots").mkdir(exist_ok=True)
-        (self.out_dir / "traces").mkdir(exist_ok=True)
-        self.write_json("manifest.json", asdict(manifest))
+        self.write_json("manifest.json", manifest)
 
     def write_json(self, name: str, data: dict[str, Any]) -> None:
         (self.out_dir / name).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")

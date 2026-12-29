@@ -19,7 +19,7 @@ class AuditLog:
         session_start    — session began
         session_end      — session ended
         tool_call        — a tool was dispatched and a result received
-        model_output     — full model response
+        model_output     — model text (first 500 characters) and tool calls
         approval         — human approved/denied an action
         autofill         — credential autofill triggered (no secret logged)
         compaction       — context window was compacted
@@ -29,7 +29,7 @@ class AuditLog:
         memory_retrieve  — memories retrieved at task start
         memory_store     — memory stored at task end
         task_end         — final task outcome (success / failure / error)
-        error            — uncaught exception
+        error            — exception that was caught and handled
     """
 
     def __init__(self, session_id: str) -> None:
@@ -38,10 +38,6 @@ class AuditLog:
         )
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._step = 0
-
-    # ------------------------------------------------------------------
-    # Session lifecycle
-    # ------------------------------------------------------------------
 
     def record_session_start(self, task: str, model: str) -> None:
         self._append({
@@ -56,10 +52,6 @@ class AuditLog:
             "status": status,
             "duration_s": round(duration_s, 2),
         })
-
-    # ------------------------------------------------------------------
-    # Tool dispatch
-    # ------------------------------------------------------------------
 
     def record_tool_call(
         self,
@@ -83,10 +75,6 @@ class AuditLog:
             "response": response,
         })
 
-    # ------------------------------------------------------------------
-    # Approval
-    # ------------------------------------------------------------------
-
     def record_approval(
         self,
         call_name: str,
@@ -101,10 +89,6 @@ class AuditLog:
             "approved": approved,
         })
 
-    # ------------------------------------------------------------------
-    # Credential autofill
-    # ------------------------------------------------------------------
-
     def record_autofill(self, credential_id: str, ref: str) -> None:
         """Log that autofill was triggered. NEVER log the secret value."""
         self._append({
@@ -113,10 +97,6 @@ class AuditLog:
             "credential_id": credential_id,
             "ref": ref,
         })
-
-    # ------------------------------------------------------------------
-    # Compaction
-    # ------------------------------------------------------------------
 
     def record_compaction(
         self,
@@ -132,10 +112,6 @@ class AuditLog:
             "token_savings": token_savings,
         })
 
-    # ------------------------------------------------------------------
-    # Sidecar
-    # ------------------------------------------------------------------
-
     def record_sidecar_restart(
         self, reason: str, budget_remaining: int
     ) -> None:
@@ -145,10 +121,6 @@ class AuditLog:
             "reason": reason,
             "budget_remaining": budget_remaining,
         })
-
-    # ------------------------------------------------------------------
-    # Budget
-    # ------------------------------------------------------------------
 
     def record_budget_warning(
         self, current_cost: float, budget_limit: float, percentage: float
@@ -171,10 +143,6 @@ class AuditLog:
             "budget_limit": round(budget_limit, 4),
         })
 
-    # ------------------------------------------------------------------
-    # Memory
-    # ------------------------------------------------------------------
-
     def record_memory_retrieve(
         self, query: str, num_results: int, top_similarity: float
     ) -> None:
@@ -192,10 +160,6 @@ class AuditLog:
             "summary_length": summary_length,
         })
 
-    # ------------------------------------------------------------------
-    # Task outcome
-    # ------------------------------------------------------------------
-
     def record_task_end(
         self,
         status: str,  # "success" | "failure" | "error"
@@ -208,10 +172,6 @@ class AuditLog:
             "summary": summary,
         })
 
-    # ------------------------------------------------------------------
-    # Error
-    # ------------------------------------------------------------------
-
     def record_error(
         self, error_type: str, message: str
     ) -> None:
@@ -221,10 +181,6 @@ class AuditLog:
             "error_type": error_type,
             "message": message[:500],
         })
-
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
 
     def _append(self, record: dict[str, Any]) -> None:
         record["ts"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

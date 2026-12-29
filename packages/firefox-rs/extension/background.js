@@ -7,18 +7,17 @@ let retryDelay = 1000;
 let pairAttempt = 0;
 let storageWrites = Promise.resolve();
 let nextLease = 0;
-let referenceWrites=Promise.resolve(),referenceHighWater=0;
+let referenceWrites=Promise.resolve();
 async function refScope(){
   const allocated=referenceWrites.then(async()=>{
     const saved=await browser.storage.local.get('callistoRefScope');
-    const next=Math.max(saved.callistoRefScope ?? 0,referenceHighWater)+1;
-    if(!Number.isSafeInteger(next)||next>9007199253)throw new Error('Reference namespace exhausted.');
-    await browser.storage.local.set({callistoRefScope:next});referenceHighWater=next;return next;
+    const next=(saved.callistoRefScope ?? 0)+1;
+    await browser.storage.local.set({callistoRefScope:next});return next;
   });referenceWrites=allocated.catch(()=>{});return allocated;
 }
 let sharingIntent = 0;
 let fullBrowserAccess = false;
-const networkInspector = typeof createNetworkInspector === 'function' ? createNetworkInspector(browser) : null;
+const networkInspector = createNetworkInspector(browser);
 function savePairing(code) {
   const write = storageWrites.then(() => code === null ? browser.storage.local.remove('callistoPairing') : browser.storage.local.set({callistoPairing:code}));
   storageWrites = write.catch(() => {}); return write;
@@ -70,15 +69,14 @@ async function pair(code) {
 }
 browser.runtime.onMessage.addListener(async message => {
   try {
-    if (message.type === 'status') return {message:status()};
     if (message.type === 'ui-status') {
-      const shared=[...new Set(sessions.values())].filter(session=>session.sharing);
-      const [navigation,full,network,settings,background]=await Promise.all([
+      const shared=[...sessions.values()].filter(session=>session.selected!==null);
+      const [navigation,full,network,settings]=await Promise.all([
         browser.permissions.contains({origins:['<all_urls>']}),browser.permissions.contains(fullBrowserPermissions),
-        browser.permissions.contains({origins:['<all_urls>'],permissions:['webRequest','webRequestBlocking']}),browser.storage.local.get('callistoAgentContainersEnabled'),browser.permissions.contains({permissions:['tabs']})]);
+        browser.permissions.contains({origins:['<all_urls>'],permissions:['webRequest','webRequestBlocking']}),browser.storage.local.get('callistoAgentContainersEnabled')]);
       return {connected:paired && socket?.readyState===WebSocket.OPEN,paired:!!rememberedCode,reconnecting:!!rememberedCode && !paired,shared_tabs:shared.length,full_access:fullBrowserAccess,
-        background_tasks:[...new Set(sessions.values())].map(s=>s.background).filter(Boolean),
-        permissions:{navigation,browser:full,network,background,containers:settings.callistoAgentContainersEnabled===true}};
+        background_tasks:[...sessions.values()].map(s=>s.background).filter(Boolean),
+        permissions:{navigation,browser:full,network,containers:settings.callistoAgentContainersEnabled===true}};
     }
     if (message.type === 'pair') { await pair(message.code); return {message:'Connected. Open the desired tab and click Share this tab.'}; }
     if (message.type === 'full-access') return await setFullBrowserAccess(message.enabled===true);
@@ -86,16 +84,15 @@ browser.runtime.onMessage.addListener(async message => {
     if(message.type==='background-share'){
       if(!(await browser.permissions.contains({permissions:['tabs']})))throw new Error('Allow background tab management first.');
       const work=share(),intent=sharingIntent;await work;if(intent!==sharingIntent)throw new Error('Sharing stopped during background setup.');const result=await sessions.get(0).startBackground(undefined,{allowWindowSetup:true});
-      return {message:result.paused?'Agent window prepared. Return to your other window to start.':'Working in the background. Keep the agent window unminimized.',task:result};
+      return {message:result.paused?'Agent window prepared. Return to your other window to start.':'Working in the background. Keep the agent window unminimized.'};
     }
     if(message.type==='background-control'){
-      const task=[...new Set(sessions.values())].find(s=>s.background?.tab_id===message.tab_id);
+      const task=[...sessions.values()].find(s=>s.background?.tab_id===message.tab_id);
       if(!task)throw new Error('That background task is no longer available.');
       if(message.action==='pause'){await task.pauseBackground('paused');return {message:'Task paused. Its tab remains reserved.'};}
       if(message.action==='resume'){await task.resumeBackground();return {message:'Task resumed in the background.'};}
       if(message.action==='view'){await task.viewBackground();return {message:'Task paused for viewing. Resume from your other window.'};}
       if(message.action==='take-back'){await task.stop();return {message:'Automation stopped. Your tab and window remain open.'};}
-      throw new Error('Unsupported background control.');
     }
     if (message.type === 'stop') { await stop(); return {message:'Sharing stopped. Browser pairing is still connected.'}; }
     if (message.type === 'enable-containers') {
@@ -110,13 +107,12 @@ browser.runtime.onMessage.addListener(async message => {
       await stop(); paired = false; if (socket) socket.close(); socket = null;
       return {message:'Pairing forgotten. Connect again to authorize this browser.'};
     }
-    return {message:'Unknown request.'};
   } catch (error) { return {message:`Error: ${error.message}`}; }
 });
-browser.windows?.onFocusChanged?.addListener(id=>{for(const session of new Set(sessions.values()))void session.focusChanged(id).catch(()=>{});});
+browser.windows.onFocusChanged.addListener(id=>{for(const session of sessions.values())void session.focusChanged(id).catch(()=>{});});
 browser.tabs.onRemoved.addListener(id=>{void forgetNamedTab(id).catch(()=>{});for(const session of sessions.values())session.removed(id);});
 browser.tabs.onUpdated.addListener((id,change)=>{for(const session of sessions.values())session.updated(id,change);});
-browser.permissions.onRemoved.addListener(permissions=>{if(fullBrowserAccess&&(permissions.origins?.includes('<all_urls>')||permissions.permissions?.some(p=>fullControlPermissions.permissions.includes(p))))void stop();if(permissions.permissions?.some(p=>['webRequest','webRequestBlocking'].includes(p)) || permissions.origins?.includes('<all_urls>'))networkInspector?.revoke();for(const session of sessions.values())session.permissionsRemoved(permissions);});
+browser.permissions.onRemoved.addListener(permissions=>{if(fullBrowserAccess&&(permissions.origins?.includes('<all_urls>')||permissions.permissions?.some(p=>fullControlPermissions.permissions.includes(p))))void stop();if(permissions.permissions?.some(p=>['webRequest','webRequestBlocking'].includes(p)) || permissions.origins?.includes('<all_urls>'))networkInspector.revoke();for(const session of sessions.values())session.permissionsRemoved(permissions);});
 browser.menus.create({id:'callisto-share', title:'Share this tab with Callisto', contexts:['page']});
 browser.menus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== 'callisto-share' || !tab?.id) return;
@@ -139,7 +135,7 @@ browser.storage.local.get('callistoPairing').then(saved => {
 }).catch(error => console.error('Callisto could not restore pairing:',error));
 
 const sessions = new Map();
-function newManual(){const session=createSession();sessions.set(0,session);return session;}
+function newManual(){sessions.set(0,createSession());}
 newManual();
 async function setFullBrowserAccess(enabled){
   if(!enabled){await stop();return {message:'Full browser control stopped. Tab access released.'};}
@@ -154,12 +150,6 @@ async function setFullBrowserAccess(enabled){
   if(intent!==sharingIntent || !fullBrowserAccess || socket!==connection || !paired)throw new Error('Full browser control was cancelled.');
   return {message:'Full browser control enabled. Agents can select, create and control website tabs. Stop turns this mode off.'};
 }
-function status(){
-  if(!paired)return 'Not connected.';
-  if(fullBrowserAccess)return 'Full browser control enabled. Agents can select and control website tabs. Stop sharing turns this mode off.';
-  const count=[...sessions.values()].filter(session=>session.target!==null).length;
-  return count ? `Connected. ${count} tab(s) shared across agent sessions. Stop sharing releases all of them.` : sessions.get(0).status();
-}
 async function stop(reset=false,invalidate=true){
   if(invalidate)sharingIntent++;
   fullBrowserAccess=false;
@@ -169,7 +159,7 @@ async function stop(reset=false,invalidate=true){
 }
 async function share(id){const intent=++sharingIntent;await stop(false,false);if(intent!==sharingIntent)throw new Error('Sharing stopped before setup.');return sessions.get(0).share(id);}
 browser.webNavigation.onDOMContentLoaded.addListener(event=>{if(event.frameId===0)for(const session of sessions.values())session.domReady(event.tabId);});
-browser.webNavigation.onCommitted?.addListener(event=>{if(event.frameId!==0)for(const session of sessions.values())session.frameNavigated(event.tabId,event.frameId);});
+browser.webNavigation.onCommitted.addListener(event=>{if(event.frameId!==0)for(const session of sessions.values())session.frameNavigated(event.tabId,event.frameId);});
 async function executeCommand(request,connection){
   if(socket!==connection || !paired)throw new Error('Browser connection was revoked.');
   const id=Number.isSafeInteger(request.session)&&request.session>=0?request.session:0;
@@ -212,7 +202,7 @@ let backgroundTask=null;
   }
 async function claimTab(tabId,owner){
   context.guard(owner);
-  for(const other of new Set(sessions.values()))if(other!==context&&other.target===tabId){
+  for(const other of [...sessions.values()])if(other!==context&&other.target===tabId){
     if(!fullBrowserAccess){assertAvailable(tabId);return;}
     await other.stop();context.guard(owner);
   }
@@ -231,17 +221,13 @@ async function prepareFullAccess(connection){
     await share(tab.id,owner);
   }else await activateBrowserTab(selected,context,owner);
 }
-function status() {
-  if (!socket || socket.readyState !== WebSocket.OPEN || !paired) return 'Not connected.';
-  return selected === null ? 'Connected. Select a tab and click Share this tab.' : ready ? 'Connected. The selected tab is shared.' : 'Connected. Waiting for the shared page to load.';
-}
 async function stop(keepBackground=false) {
   const previous = selected;
   if(!keepBackground)backgroundTask=null;
   const revoked=leaseKey;leaseKey=String(++nextLease);
   if(socket?.readyState===WebSocket.OPEN && previous!==null)socket.send(JSON.stringify({type:'lease_revoked',lease_id:revoked}));
   selected = null; reserved = null; selectedFrame = 0; frameStale = false; ready = false; continuous = false; generation++; ownership++;
-  networkInspector?.release(context);
+  networkInspector.release(context);
   await browser.browserAction.setBadgeText({text:fullBrowserAccess?'ALL':[...sessions.values()].some(s=>s.target!==null)?'ON':''}).catch(() => {});
   if (previous !== null) {
     const frames=await browser.webNavigation.getAllFrames({tabId:previous}).catch(()=>[{frameId:0}]);
@@ -271,7 +257,7 @@ async function share(tabId,expectedOwner,{keepBackground=false}={}) {
       await browser.tabs.sendMessage(tab.id,{type:'ping',ref_scope:await refScope()});break;
     } catch(error) {
       const pending=await browser.tabs.get(tab.id);
-      if(Date.now()>=deadline || !(pending.status==='loading' || pending.pendingUrl || pending.url==='about:blank'))throw error;
+      if(Date.now()>=deadline || !(pending.status==='loading' || pending.url==='about:blank'))throw error;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
   }
@@ -308,7 +294,6 @@ async function startBackground(expectedOwner=ownership,{allowWindowSetup=false}=
   const task={tabId:tab.id,windowId:null,paused:true,reason:'starting',startOnReturn:false};backgroundTask=task;
   await stop(true);const epoch=ownership;
   try{
-    taskGuard(task,epoch);
     const siblings=await browser.tabs.query({windowId:tab.windowId});taskGuard(task,epoch);
     // Keep the person's window alive even when its only tab is moved.
     if(siblings.length===1){await browser.tabs.create({windowId:tab.windowId,url:'about:blank',active:false});taskGuard(task,epoch);}
@@ -344,7 +329,6 @@ async function resumeBackground(expectedOwner=ownership){
   task.paused=false;task.reason=null;task.startOnReturn=false;return taskStatus();
 }
 async function viewBackground(){
-  if(!backgroundTask)throw new Error('No background task.');
   const task=backgroundTask;await pauseBackground('viewing');const epoch=ownership;taskGuard(task,epoch);
   await browser.tabs.update(task.tabId,{active:true});taskGuard(task,epoch);
   await browser.windows.update(task.windowId,{focused:true});
@@ -390,7 +374,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   if (request.method === 'status') {
     const target = chosen === null ? null : await browser.tabs.get(chosen);
     const [active] = target ? await browser.tabs.query({active:true,windowId:target.windowId}) : [];
-    return {connected:true,lease_id:leaseKey,fullAccess:fullBrowserAccess,execution:taskStatus()??{mode:fullBrowserAccess?'full-browser':'shared-tab',focusPolicy:fullBrowserAccess?'agent-controlled':'user-controlled',paused:false},sharing:chosen !== null,active:chosen !== null && active?.id === chosen,ready,continuous,browserAccess:await browser.permissions.contains(fullBrowserPermissions),capabilities:{trustedInput:false,trustedBinding:true,frames:'same-origin',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:!!networkInspector,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}};
+    return {connected:true,lease_id:leaseKey,fullAccess:fullBrowserAccess,execution:taskStatus()??{mode:fullBrowserAccess?'full-browser':'shared-tab',focusPolicy:fullBrowserAccess?'agent-controlled':'user-controlled',paused:false},sharing:chosen !== null,active:chosen !== null && active?.id === chosen,ready,continuous,browserAccess:await browser.permissions.contains(fullBrowserPermissions),capabilities:{trustedInput:false,trustedBinding:true,frames:'same-origin',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}};
   }
   if (Date.now() >= deadline) throw new Error('Command deadline exceeded; inspect before retrying.');
   if (request.method === 'browser') {
@@ -401,7 +385,6 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   await checkBackground(owner);
   if (chosen === null) throw new Error('No tab shared. Open the desired tab and click Share this tab in the Callisto extension.');
   if (request.method === 'network') {
-    if(!networkInspector)throw new Error('Network inspection is unavailable; reload the extension.');
     const args=JSON.parse(request.value);
     if(args.action==='start'){
       const result=await networkInspector.start(context,chosen,args);
@@ -424,7 +407,6 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   if (request.method === 'frames') return {frames:await browser.webNavigation.getAllFrames({tabId:chosen}),selectedFrame};
   if (request.method === 'frame') {
     const id=JSON.parse(request.value).frame_id;
-    if(!Number.isSafeInteger(id) || id<0)throw new Error('frame_id must be a nonnegative integer.');
     const frames=await browser.webNavigation.getAllFrames({tabId:chosen});
     if(!frames.some(frame=>frame.frameId===id))throw new Error('Frame no longer exists; list frames again.');
     await browser.tabs.executeScript(chosen,{file:'/content.js',frameId:id,runAt:'document_end'});
@@ -454,7 +436,6 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   if (request.method === 'extract') {
     const args = JSON.parse(request.value);
     const spec = args.spec ?? args;
-    if (!spec || typeof spec.selector !== 'string' || !spec.selector || spec.selector.length > 500) throw new Error('A row selector (1-500 characters) is required.');
     if (!spec.fields || typeof spec.fields !== 'object' || !Object.keys(spec.fields).length || Object.keys(spec.fields).length > 20) throw new Error('Provide 1-20 fields.');
     const maxPages = spec.paginate ? Math.max(1, Math.min(Number(spec.paginate.max_pages) || 10, 25)) : 1;
     const totalLimit = 1000;
@@ -483,7 +464,6 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
       const until = Math.min(deadline, Date.now() + 5000);
       let candidate = '', since = 0, advanced = false;
       while (Date.now() < until) {
-        if (Date.now() >= deadline) throw new Error('Extraction deadline exceeded; inspect before retrying.');
         if (chosen !== selected || owner !== ownership || socket !== connection) throw new Error('Tab sharing changed during extraction.');
         if (!ready) await waitReady(chosen, owner, connection, until);
         let next;
@@ -513,14 +493,12 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     const steps = args.steps;
     if (!Array.isArray(steps) || !steps.length || steps.length > 40) throw new Error('Expected 1-40 steps.');
     const started = Date.now();
-    deadline = Math.min(deadline, started + 60000);
     let completed = 0;
     let extraction = null;
     let passage = null;
     let verification = null;
     for (const step of steps) {
       if (chosen !== selected || owner !== ownership || socket !== connection) throw new Error('Tab sharing changed during the run.');
-      if (Date.now() >= deadline) throw new Error(`Run stopped at step ${completed + 1}: 60-second budget exceeded.`);
       try {
         let command = null;
         if (step.action === 'wait') {
@@ -530,13 +508,12 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
         } else if (step.action === 'wait_for') {
           const timeout = step.timeout_ms ?? 5000;
           if (!Number.isInteger(timeout) || timeout < 100 || timeout > 20000) throw new Error('wait_for timeout_ms must be an integer from 100 to 20000.');
-          const result = await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, Math.min(deadline, Date.now()+timeout));
-          if (result.matched !== true) throw new Error('Wait did not confirm a match.');
+          await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, Math.min(deadline, Date.now()+timeout));
           verification = {step:completed + 1,matched:true};
         } else if (step.action === 'read') {
           passage = await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, deadline);
         } else if (step.action === 'extract') {
-          extraction = await executeCommand({ method: 'extract', value: JSON.stringify(Object.fromEntries(Object.entries(step).filter(([key])=>key!=='action'))) }, connection, deadline);
+          extraction = await executeCommand({ method: 'extract', value: JSON.stringify(step) }, connection, deadline);
         } else if (step.action === 'navigate') command = { method: 'navigate', value: step.url };
         else if (step.action === 'scroll') command = { method: 'page', value: JSON.stringify({ ...step, action: 'scroll' }) };
         else if (/^(fill|click|submit|select|check|hover|drag)(_(ref|role))?$/.test(step.action)) {
@@ -611,7 +588,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
 }
 
   Object.assign(context,{
-    status,stop,share,executeCommand,startBackground,pauseBackground,resumeBackground,viewBackground,checkBackground,claimTab,prepareFullAccess,
+    stop,share,executeCommand,startBackground,pauseBackground,resumeBackground,viewBackground,checkBackground,claimTab,prepareFullAccess,
     async focusChanged(id){
       if(!backgroundTask)return;
       if(!backgroundTask.paused&&backgroundTask.windowId===id)await pauseBackground('viewing');
@@ -629,6 +606,5 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   });
   Object.defineProperty(context,'target',{get:()=>selected??reserved??backgroundTask?.tabId??null});
   Object.defineProperty(context,'background',{get:taskStatus});
-  Object.defineProperty(context,'sharing',{get:()=>selected!==null});
   return context;
 }

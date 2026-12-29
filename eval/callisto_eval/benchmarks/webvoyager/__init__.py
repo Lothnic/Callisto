@@ -1,1 +1,0 @@
-"""WebVoyager benchmark adapter scaffolding."""

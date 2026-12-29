@@ -19,7 +19,7 @@ const stage=await mkdtemp(join(tmpdir(),'callisto-alpha-'));
 try{
  await exec('npm',['--prefix','packages/mini','run','build'],{maxBuffer:2000000});
  await exec('cargo',['build','--locked','--release','--manifest-path','packages/firefox-rs/Cargo.toml','--bin','callisto-firefox-tab-mcp'],{maxBuffer:2000000});
- const bundle=join(stage,'mini');await mkdir(join(bundle,'packages/mini'),{recursive:true});await mkdir(join(bundle,'packages/firefox-rs'),{recursive:true});await mkdir(join(bundle,'scripts'),{recursive:true});await mkdir(join(bundle,'docs'),{recursive:true});
+ const bundle=join(stage,'mini');
  for(const name of ['dist','package.json','package-lock.json'])await cp(join('packages/mini',name),join(bundle,'packages/mini',name),{recursive:true});
  await cp('packages/firefox-rs/extension',join(bundle,'packages/firefox-rs/extension'),{recursive:true});
  for(const name of ['callisto.mjs','install-release.mjs','doctor.mjs'])await cp(join('scripts',name),join(bundle,'scripts',name));

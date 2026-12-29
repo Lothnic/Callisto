@@ -1,25 +1,12 @@
 from __future__ import annotations
 
-import pytest
-
 from callisto.tools.repl import repl
 
 
-class FakeClient:
-    def __init__(self, result: dict):
-        self.result = result
-
-    async def call(self, method: str, params: dict):
-        assert method == "eval"
-        assert "code" in params
-        return dict(self.result)
-
-
-@pytest.mark.asyncio
-async def test_repl_prepends_agent_signals_to_string_value():
+async def test_repl_prepends_agent_signals_to_string_value(fake_sidecar_client):
     result = await repl(
         "return 'ok'",
-        FakeClient({
+        fake_sidecar_client({
             "value": "snapshot text",
             "_signals": [
                 {"type": "popup", "message": "popup opened", "url": "https://example.com"},
@@ -34,11 +21,10 @@ async def test_repl_prepends_agent_signals_to_string_value():
     )
 
 
-@pytest.mark.asyncio
-async def test_repl_signal_includes_target_id():
+async def test_repl_signal_includes_target_id(fake_sidecar_client):
     result = await repl(
         "return 'ok'",
-        FakeClient({
+        fake_sidecar_client({
             "value": "ok",
             "_signals": [
                 {
@@ -57,11 +43,10 @@ async def test_repl_signal_includes_target_id():
     )
 
 
-@pytest.mark.asyncio
-async def test_repl_puts_agent_signals_in_note_for_non_string_value():
+async def test_repl_puts_agent_signals_in_note_for_non_string_value(fake_sidecar_client):
     result = await repl(
         "return 1",
-        FakeClient({
+        fake_sidecar_client({
             "value": {"ok": True},
             "_signals": [{"type": "tab", "message": "tab closed", "url": "https://old.example"}],
         }),

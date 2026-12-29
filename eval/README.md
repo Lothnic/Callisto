@@ -1,15 +1,9 @@
 # Callisto eval kit
 
-Phase 5 starts here: reproducible benchmark runs with pinned manifests,
-per-task JSONL results, and summaries that can feed root `BENCHMARKS.md`.
+Reproducible benchmark runs with pinned manifests, per-task JSONL results and
+summaries.
 
 ## Install
-
-Browser evidence is separate from scoring. The
-[advanced runtime guide](../docs/zen-advanced-runtime.md) documents real HAR/PNG/action
-capture and `python -m callisto_eval.evidence` export. The runner links only files
-actually supplied and present; empty artifact directories do not prove capture.
-See [pinned upstream trace requirements](../research/2026-11-14-benchmark-trace-requirements.md).
 
 ```bash
 cd eval
@@ -59,12 +53,10 @@ runs/<run_id>/
 ├── manifest.json
 ├── summary.json
 ├── tasks.jsonl
-├── results.jsonl
-├── audit/
-├── screenshots/
-├── snapshots/
-└── traces/
+└── results.jsonl
 ```
+
+The runner links only files actually supplied.
 
 ## Live Callisto run
 
@@ -83,12 +75,6 @@ harness/.venv/bin/python -m callisto_eval run webvoyager \
   --headed \
   --max-tasks 1 \
   --out /tmp/callisto-webvoyager-live
-```
-
-This uses the same SiliconFlow model adapter as:
-
-```bash
-SILICONFLOW_KEY="..." ./run.sh --siliconflow --chat --visible
 ```
 
 Do not commit keys or paste them into benchmark artifacts.
@@ -121,9 +107,3 @@ harness/.venv/bin/python -m callisto_eval run webvoyager --subset full --agent f
   retrieval tasks scored by the official WebArena Verified evaluator, run against
   Callisto Chromium, Callisto Zen, OpenCode browse and Vercel agent-browser. It
   records the per-task scores, tool calls and the limits of the comparison.
-
-## Current scope
-
-- Implemented: WebVoyager full dataset downloader (`download_webvoyager.py`), `full` (643 tasks) and `pr-50` (50 tasks) subsets, offline fake agent, live Callisto harness agent adapter, deterministic contains/exact/regex scorers, bootstrap summary stats, and artifact manifests.
-- Next: baseline comparison, scheduled live eval CI, and richer per-task audit artifact linking.
-

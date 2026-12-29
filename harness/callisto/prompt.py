@@ -11,9 +11,6 @@ _PROMPT_PATH = Path(__file__).parent / "prompts" / "system.md"
 def load_system_prompt() -> str:
     """
     Read and cache the system prompt from system.md.
-
-    Cached after the first call — the prompt doesn't change at runtime.
-    To reload during development, call load_system_prompt.cache_clear().
     """
     return _PROMPT_PATH.read_text(encoding="utf-8")
 

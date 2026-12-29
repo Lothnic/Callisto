@@ -73,38 +73,4 @@ Documentation caveat: the pinned [evaluation-results troubleshooting checklist](
 | [`harness/callisto/audit.py::AuditLog`](../harness/callisto/audit.py#L13), [`loop.py::run`](../harness/callisto/loop.py#L163) | JSONL model/tool events exist under `~/.callisto/sessions/<session_id>/audit.jsonl`, outside the eval output. Eval does not pass/link that session ID. `AuditLog` serializes supplied payloads; do not infer comprehensive redaction from its presence. |
 | [`reports/.../evaluate.py`](../eval/reports/webarena-verified-2026-11-13/evaluate.py#L10) | Separate response-only wrapper rejects tasks with other evaluator types and explicitly supplies `NetworkTrace(..., src_file='NOT_RECORDED', events=())`. Useful narrow scoring, not recorded network evidence or general Verified integration. Not executed for this research. |
 
-## Proposed adapter artifact manifest (design only)
-
-Extend run provenance with benchmark/evaluator repo+SHA, dataset SHA-256, task revision, environment image/reset identity, model/judge settings (including WebVoyager k), browser/backend version and viewport. Keep secrets out of provenance. Retain per-task handles returned by the agent; link only files actually produced.
-
-Illustrative **current generic eval adapter** task record, not an observed run:
-
-```json
-{
-  "schema": "callisto.adapter-artifacts.v1",
-  "task_id": "<benchmark-task-id>",
-  "session_id": null,
-  "artifacts": {
-    "action_log": {"format": "callisto-redacted-jsonl-v1", "path": null, "state": "not_linked", "redaction_verified": false},
-    "screenshots": {"paths": [], "state": "not_recorded"},
-    "dom_snapshots": {"paths": [], "state": "not_recorded"},
-    "render_log": {"format": "html", "path": null, "state": "not_recorded"},
-    "playwright_trace": {"format": "playwright-trace-zip", "path": null, "state": "not_recorded"},
-    "network_har": {"format": "har-1.2", "path": null, "state": "not_recorded"},
-    "native_response": {"path": null, "state": "not_exported"}
-  },
-  "compatibility": {
-    "webvoyager_native_input_ready": false,
-    "webarena_original_live_evaluator_ready": false,
-    "webarena_verified_default_cli_ready": false,
-    "webarena_verified_response_only_ready": false,
-    "webarena_verified_network_evidence_ready": false,
-    "playwright_trace_viewer_compatible": false
-  },
-  "reason": "Generic adapter has no native evaluator integration or verified artifact export."
-}
-```
-
-For present files add byte size, SHA-256, producer/version, capture interval, step ordering/coverage, redaction policy and validation result. Separate `input_ready` from `evaluation_executed` and evaluator score. Enable readiness only after checking the relevant pinned contract; store per-flag reasons. A response-only Verified flag requires checking **all** selected `task.eval` entries and response schema; it must not imply network or CLI readiness.
-
 Our redacted JSONL is a **custom action/audit log**, never a Playwright trace. Genuine Playwright traces come from its recording API ([`Tracing.start/stop`](https://playwright.dev/python/docs/api/class-tracing)); [Trace Viewer](https://playwright.dev/python/docs/trace-viewer) compatibility is a separate claim from Verified's ability to extract network events. Until independently validated, keep both compatibility claims false. HAR export from another backend is feasible only with real request/response capture and the fields needed by the task evaluators; reconstructing network evidence from tool actions is insufficient.

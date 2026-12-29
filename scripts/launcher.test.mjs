@@ -12,23 +12,25 @@ async function stopChild(child) {
   const timer = setTimeout(() => child.kill('SIGKILL'), 2000);
   try { child.kill('SIGTERM'); await exited; } finally { clearTimeout(timer); }
 }
-function rejectOnExit(child, reject, timer, errors) {
-  child.once('exit', (code, signal) => {
-    clearTimeout(timer);
-    reject(new Error(`Launcher exited before an MCP response (${signal ?? code}): ${errors()}`));
+function request(child, method, params) {
+  return new Promise((resolve, reject) => {
+    let output = '', errors = '';
+    const timer = setTimeout(() => reject(new Error(`MCP timeout: ${errors}`)), 10000);
+    const fail = error => { clearTimeout(timer); reject(error); };
+    child.stderr.on('data', b => errors += b);
+    child.once('exit', (code, signal) => fail(new Error(`Launcher exited before an MCP response (${signal ?? code}): ${errors}`)));
+    child.on('error', fail);
+    child.stdout.on('data', b => {
+      output += b;
+      if (output.includes('\n')) { clearTimeout(timer); resolve(JSON.parse(output.split('\n')[0])); }
+    });
+    child.stdin.write(JSON.stringify({jsonrpc:'2.0', id:1, method, params}) + '\n');
   });
 }
 for(const backend of ['firefox-bidi','zen-bidi']) test(`launcher selects explicit ${backend} input without opening a browser`,async()=>{
   const child=spawn(process.execPath,[launcher,backend],{stdio:['pipe','pipe','pipe']});
-  let output='',errors='';child.stderr.on('data',b=>errors+=b);
   try{
-    const result=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error(`MCP timeout: ${errors}`)),10000);
-      rejectOnExit(child,reject,timer,()=>errors);
-      child.on('error',error=>{clearTimeout(timer);reject(error);});
-      child.stdout.on('data',bytes=>{output+=bytes;if(output.includes('\n')){clearTimeout(timer);resolve(JSON.parse(output.split('\n')[0]));}});
-      child.stdin.write(JSON.stringify({id:1,method:'tools/call',params:{name:'callisto_capabilities',arguments:{}}})+'\n');
-    });
+    const result=await request(child,'tools/call',{name:'callisto_capabilities',arguments:{}});
     const caps=JSON.parse(result.result.content[0].text);
     assert.equal(caps.backend,'firefox-bidi');assert.equal(caps.mode,'connected');assert.equal(caps.connected,false);
     assert.equal(caps.capabilities.trustedInput,true);assert.equal(caps.capabilities.extensionSharingControls,false);
@@ -38,18 +40,8 @@ for(const backend of ['chromium','zen']) test(`launcher forwards ${backend} MCP 
   const state=mkdtempSync(join(tmpdir(),'callisto-launcher-'));
   const env={...process.env,CALLISTO_FIREFOX_STATE_DIR:state};
   const child=spawn(process.execPath,[launcher,backend],{env,stdio:['pipe','pipe','pipe']});
-  let output='',errors=''; child.stderr.on('data',b=>errors+=b);
   try {
-    const result=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error(`MCP timeout: ${errors}`)),10000);
-      rejectOnExit(child,reject,timer,()=>errors);
-      child.on('error',e=>{clearTimeout(timer);reject(e)});
-      child.stdout.on('data',b=>{
-        output+=b;
-        if(output.includes('\n')){clearTimeout(timer);resolve(JSON.parse(output.split('\n')[0]));}
-      });
-      child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'callisto_capabilities',arguments:{}}})+'\n');
-    });
+    const result=await request(child,'tools/call',{name:'callisto_capabilities',arguments:{}});
     const capabilities=JSON.parse(result.result.content[0].text);
     assert.equal(capabilities.schemaVersion,1);
     assert.equal(capabilities.backend,backend==='zen'?'firefox-extension':'chromium-cdp');
@@ -79,19 +71,8 @@ for (const backend of ['chromium', 'zen']) test(`${backend} exposes the common a
   const state = mkdtempSync(join(tmpdir(), 'callisto-contract-'));
   const env = {...process.env, CALLISTO_TOOL_PROFILE:'full', CALLISTO_FIREFOX_STATE_DIR: state};
   const child = spawn(process.execPath, [launcher, backend], {env, stdio:['pipe','pipe','pipe']});
-  let output = '', errors = '';
-  child.stderr.on('data', b => errors += b);
   try {
-    const result = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`MCP timeout: ${errors}`)), 10000);
-      rejectOnExit(child,reject,timer,()=>errors);
-      child.on('error', e => {clearTimeout(timer); reject(e)});
-      child.stdout.on('data', b => {
-        output += b;
-        if (output.includes('\n')) {clearTimeout(timer); resolve(JSON.parse(output.split('\n')[0]))}
-      });
-      child.stdin.write(JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/list', params:{}}) + '\n');
-    });
+    const result = await request(child, 'tools/list', {});
     const contract = {
       callisto_capabilities: [], callisto_snapshot: [], callisto_navigate: ['url'],
       callisto_find: ['query'], callisto_scroll: ['delta_y'], callisto_click: ['ref'],

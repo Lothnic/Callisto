@@ -7,7 +7,7 @@
 #
 # Prerequisites:
 #   - BROWSEROS_SRC or default clone at ~/src/BrowserOS/packages/browseros
-#   - ./scripts/sync-upstream.sh (or use BROWSEROS_SRC directly)
+#   - ./scripts/sync-upstream.sh
 #   - Chromium at CHROMIUM_VERSION (browseros source ensure)
 #   - Linux deps: ./scripts/install-linux-deps.sh
 set -euo pipefail
@@ -69,28 +69,14 @@ _PATH_PREFIX="${HOME}/.local/bin"
 [[ -n "$_GN_DIR" ]] && _PATH_PREFIX="${_GN_DIR}:${_PATH_PREFIX}"
 [[ -d "$_DT" ]] && _PATH_PREFIX="${_PATH_PREFIX}:${_DT}"
 export PATH="${_PATH_PREFIX}:${HOME}/src/depot_tools:${PATH:-}"
-unset _DT _GN_DIR _PATH_PREFIX
 
-if [[ -x "$ROOT/scripts/check-env.sh" ]]; then
-  BROWSEROS_SRC="$BROWSEROS_SRC" "$ROOT/scripts/check-env.sh" || true
-fi
+BROWSEROS_SRC="$BROWSEROS_SRC" "$ROOT/scripts/check-env.sh" || true
 
 if (( DO_SYNC )) || [[ ! -d "$WORK/bos_build" && ! -d "$WORK/build" ]]; then
-  if [[ -x "$ROOT/scripts/sync-upstream.sh" ]]; then
-    BROWSEROS_SRC="$BROWSEROS_SRC" "$ROOT/scripts/sync-upstream.sh"
-  fi
+  BROWSEROS_SRC="$BROWSEROS_SRC" "$ROOT/scripts/sync-upstream.sh"
 fi
 
-# Prefer work tree; fall back to BROWSEROS_SRC
 BUILD_PKG="$WORK"
-if [[ ! -d "$BUILD_PKG/bos_build" && ! -d "$BUILD_PKG/build" ]]; then
-  BUILD_PKG="$BROWSEROS_SRC"
-fi
-
-if [[ ! -d "$BUILD_PKG" ]]; then
-  echo "error: BrowserOS browser package not found. Clone BrowserOS and set BROWSEROS_SRC." >&2
-  exit 1
-fi
 
 if [[ ! -d "$VENV" ]]; then
   echo "→ creating venv at $VENV"
@@ -123,13 +109,9 @@ if (( ENSURE )); then
     --version-file "$BUILD_PKG/CHROMIUM_VERSION"
 fi
 
-if [[ -z "$CHROMIUM_SRC" ]]; then
-  if [[ -d "$CHROMIUM_ROOT/src" ]]; then
-    CHROMIUM_SRC="$CHROMIUM_ROOT/src"
-  fi
-fi
+CHROMIUM_SRC="${CHROMIUM_SRC:-$CHROMIUM_ROOT/src}"
 
-if [[ -z "${CHROMIUM_SRC:-}" || ! -d "${CHROMIUM_SRC}" ]]; then
+if [[ ! -d "$CHROMIUM_SRC" ]]; then
   echo "error: chromium src missing. Run with --ensure-source first, or pass --chromium-src." >&2
   exit 1
 fi
@@ -147,18 +129,13 @@ echo "  BUILD_PKG=$BUILD_PKG"
 # ~nproc jobs; clang++ OOMs and the host dies/reboots. Override with
 # BROWSEROS_NINJA_JOBS. See scripts/compile-resilient.sh for auto-retry.
 if [[ -z "${BROWSEROS_NINJA_JOBS:-}" ]]; then
-  if [[ -r /proc/meminfo ]]; then
-    _mem_gb=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
-    # ~4 GB peak per clang job (same heuristic BrowserOS uses on Windows)
-    if ((_mem_gb > 0)); then
-      _jobs=$((_mem_gb / 4))
-      ((_jobs < 1)) && _jobs=1
-      ((_jobs > 8)) && _jobs=8
-      export BROWSEROS_NINJA_JOBS="$_jobs"
-      echo "  BROWSEROS_NINJA_JOBS=$BROWSEROS_NINJA_JOBS (auto from ${_mem_gb}G RAM)"
-    fi
-    unset _mem_gb _jobs
-  fi
+  _mem_gb=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
+  # ~4 GB peak per clang job (same heuristic BrowserOS uses on Windows)
+  _jobs=$((_mem_gb / 4))
+  ((_jobs < 1)) && _jobs=1
+  ((_jobs > 8)) && _jobs=8
+  export BROWSEROS_NINJA_JOBS="$_jobs"
+  echo "  BROWSEROS_NINJA_JOBS=$BROWSEROS_NINJA_JOBS (auto from ${_mem_gb}G RAM)"
 else
   echo "  BROWSEROS_NINJA_JOBS=$BROWSEROS_NINJA_JOBS"
 fi

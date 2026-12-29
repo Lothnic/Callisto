@@ -4,7 +4,7 @@ Callisto provides local MCP tools to a host such as Codex, Claude Code or
 OpenCode. The host provides the model; Callisto does not need a separate model
 API key. The runtimes and distribution are experimental.
 
-For the current Firefox/Zen runtime, agents use one `callisto` tool with `op`
+With the website installer's Firefox/Zen runtime, agents use one `callisto` tool with `op`
 and `args`; for example, `{"op":"pair"}` requests the pairing code.
 [Compact tools](compact-tools.md) explains on-demand contracts and the full
 named-tool compatibility mode used in detailed reference examples below.
@@ -13,7 +13,7 @@ named-tool compatibility mode used in detailed reference examples below.
 
 | Path | Browser and session | Setup |
 | --- | --- | --- |
-| Firefox or Zen bridge | Connects to an already open profile and can select an existing tab and its login | Rust bridge plus published extension 0.3.0 |
+| Firefox or Zen bridge | Connects to an already open profile and can select an existing tab and its login | Rust bridge plus published extension |
 | Chromium Mini | Starts a fresh isolated Chromium session by default | Node.js and Chrome/Chromium |
 | Chromium via browse | Opens an agent-owned tab in a Chromium profile paired with browse | Mini plus browse CLI and its extension |
 | Chromium direct CDP | Adopts a specified existing tab in an already debug-enabled local browser | Mini plus an explicit CDP endpoint and target ID |
@@ -30,8 +30,7 @@ relay currently requires a Unix host; Windows is not supported.
 
 First, install [Callisto Bridge from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/callisto/)
 in Firefox 140+ or a compatible Zen build. The store add-on stays installed
-across browser restarts. The latest version is **0.3.1**, currently awaiting
-Mozilla approval. The listing will serve it once published. Temporary add-on
+across browser restarts. Temporary add-on
 loading is only needed for development.
 
 On Linux or macOS, install Git, Node.js 20+ and Rust/Cargo with a native linker.
@@ -54,8 +53,7 @@ The default Zen installation is `~/.local/share/callisto-zen`, or
 set `CALLISTO_INSTALL_DIR` to a new path to install another copy. This is a
 source installer, not an automatic updater.
 
-After registration, restart the agent's MCP connection. Install
-[Callisto Bridge from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/callisto/),
+After registration, restart the agent's MCP connection,
 then follow [pairing](#pair-firefox-or-zen). The add-on and runtime are both required.
 Verify that your agent can use `callisto` with `op: "capabilities"` and reports
 `backend: "firefox-extension"` before requesting `op: "pair"`. Older runtimes
@@ -148,12 +146,7 @@ for reporting security problems privately.
 
 ## Pair Firefox or Zen
 
-[Mozilla Add-ons offers extension 0.3.0](https://addons.mozilla.org/en-US/firefox/addon/callisto/).
-Install it for normal use; the temporary source build is useful for development.
-See [published add-on details](published-extension.md). Installing the add-on
-alone does not install the Rust runtime.
-
-1. Install the published add-on. For development instead, open `about:debugging`
+1. Install the [published add-on](published-extension.md). For development instead, open `about:debugging`
    in the existing browser, choose **This Firefox** →
    **Load Temporary Add-on**, and select
    `packages/firefox-rs/extension/manifest.json` from your checkout.
@@ -176,33 +169,16 @@ activation, new tabs, permission scope and revocation.
 
 For navigation in a shared tab, grant **Allow navigation**; it requests access
 to all websites. Built-in browser pages cannot be shared. A temporary add-on is
-removed when the browser exits. Pairing is saved across MCP sessions. The
-permanent AMO add-on is now 0.3.0; broad store-install and upgrade checks remain open.
-With sandboxed Zen Flatpak, copy the **entire** extension directory to Downloads
-and load that copy's manifest if the popup is blank.
+removed when the browser exits. Pairing is saved across MCP sessions.
+Broad store-install and upgrade checks remain open.
 
 ### First trial in Zen
 
-On a supported Unix host, install Git, Node.js 20+, npm, Rust/Cargo, Zen and
-the Codex CLI. Then build the bridge and register it with Codex:
-
-```sh
-git clone https://github.com/Lothnic/Callisto.git
-cd Callisto
-bash scripts/install-local.sh zen codex
-```
-
-For Claude Code, replace `codex` with `claude`. Restart the host's MCP servers,
-then install and pair the published extension using the steps above. Open
+After pairing, open
 `https://example.com` yourself in Zen and share that tab. Keep it active, then
 ask the agent: “Use Callisto to check the shared Zen tab and tell me its page
 heading.” The expected heading is “Example Domain.” This first trial does not
 require the optional navigation or browser-wide access permissions.
-
-When finished, click **Stop sharing** in the extension. A temporary development
-copy must be loaded again after the browser exits. If the agent cannot connect,
-check `callisto_status`, confirm the extension is connected and the intended
-tab is shared, and consult the [Firefox/Zen guide](../packages/firefox-rs/README.md).
 
 ## Optional Zen input and API inspection
 
@@ -245,8 +221,8 @@ page's account privileges. The extension's **Stop sharing** releases all agent
 tabs; `callisto_close` releases the calling session's tab.
 
 For a step only you should perform, the agent can call `callisto_handoff` with
-`message` and an optional `timeout_ms` on either backend. The older `prompt`
-argument remains accepted for compatibility. A
+`message` and an optional `timeout_ms` on the Firefox/Zen bridge or on Chromium in
+connected mode. The older `prompt` argument remains accepted for compatibility. A
 banner asks you to complete the step and click **Continue with agent**. The
 agent should take a fresh snapshot afterward; confirmation does not establish
 that the intended action succeeded. See [browser data handling](browser-data.md).
@@ -285,8 +261,8 @@ that the intended action succeeded. See [browser data handling](browser-data.md)
 
 ## Notes for host agents
 
-Firefox/Zen selects named tools for OpenCode and the compact `callisto` tool for
-other hosts. In compact mode, translate the native names below to `op` and put
+The Firefox/Zen [tool interface](compact-tools.md) depends on the build and the
+host. In compact mode, translate the native names below to `op` and put
 their arguments in `args`. For example,
 `callisto_snapshot` becomes `{"op":"snapshot","args":{"max_chars":6000}}`.
 Use `{"op":"help","args":{"op":"run"}}` to load one operation contract.
@@ -305,10 +281,9 @@ Chromium Mini keeps its named tools.
   dependent steps (navigate, click/fill by ref or exact role, press, scroll,
   wait, wait-for-text and extract) in one call. Both are driven by host-supplied
   selectors and refs, not arbitrary page JavaScript. Both are advertised by
-  `callisto_capabilities` (`capabilities.run` / `capabilities.extract`,
-  `true` since 2026-11-13). In the Zen/Firefox backend the extension must be
-  the current build — loading an older copy makes the tools silently missing
-  or returning `Unsupported action.`; reload and re-pair it after upgrading.
+  `callisto_capabilities` (`capabilities.run` / `capabilities.extract`).
+  A Firefox/Zen bridge built from a checkout needs the add-on from the same
+  checkout; reload it after upgrading.
 - Both backends expose `callisto_find` and `callisto_scroll`. Firefox finds
   rendered DOM text, while Chromium searches its accessibility snapshot;
   Firefox scroll returns an action result with page feedback; observe again when

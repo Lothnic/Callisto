@@ -23,12 +23,3 @@ class ChatModel(Protocol):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
     ) -> Response: ...
-
-
-# Expose concrete implementations
-from .openai_compat import OpenAICompatibleModel
-from .openrouter import OpenRouterModel
-from .groq import GroqModel
-from .ollama import OllamaModel
-from .siliconflow import SiliconFlowModel
-from .generalcompute import GeneralComputeModel

@@ -3,7 +3,7 @@
 The orbital identity follows the existing Callisto website mark. The blue core,
 warm white orbit and satellite are drawn as vectors and exported as PNGs.
 
-- `callisto-icon-512.png`: primary icon with a dark rounded tile; use the 128 px
+- [`icon-512.png`](../../packages/firefox-rs/extension/icon-512.png): primary icon with a dark rounded tile; use the 128 px
   export for the Mozilla Add-ons listing.
 - `callisto-mark-512.png`: transparent mark for dark backgrounds.
 - `callisto-mark-blue-512.png`: single-colour transparent mark for light backgrounds.

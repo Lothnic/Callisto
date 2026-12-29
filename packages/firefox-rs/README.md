@@ -26,17 +26,7 @@ that is already running, using its current profile, tabs and logged-in sessions.
 It does not start, close or restart the browser. You choose the existing tab to
 share using a Firefox WebExtension; the agent can access that tab while it is
 active. The bridge exposes page actions, navigation and optional browser-wide controls,
-plus pairing, release and connection status. This path is a prototype. A disposable Firefox
-smoke test covers the bridge. The same disposable suite now runs in headful Zen
-Flatpak, including extension-owned trusted input, scoped API replay, cancellation
-evidence and relay recovery. See the advanced runtime guide for its test setup. A manual Zen Flatpak test confirmed pairing,
-sharing a regular existing tab from the page context menu, snapshot and
-release. A subsequent manual Zen test clicked Reddit’s Share control and
-verified the resulting menu. A supervised Zen research task later verified
-search input, search submission, reading GitHub through the existing login,
-scrolling and restoring the original page, with recovery required. See
-`research/2026-11-12-zen-live-workflow.md` in the repository. Broader workflows
-and production installation/restart behavior still need validation.
+plus pairing, release and connection status. This path is a prototype.
 
 Build it from this directory:
 
@@ -75,7 +65,7 @@ See [published add-on details](../../docs/published-extension.md) and
 
 ### Agent interface
 
-The default auto profile exposes named tools to OpenCode and one `callisto`
+In a checkout build, the default auto profile exposes named tools to OpenCode and one `callisto`
 tool to other clients: choose `op` and pass its fields in `args`. Use `op: "help"` to discover operations or request one contract.
 [Compact interface and examples](../../docs/compact-tools.md) cover setup,
 batching and compatibility. Set `CALLISTO_TOOL_PROFILE=full` to advertise the
@@ -86,7 +76,7 @@ consistent action contracts and new browser facilities.
 
 ### Tools at a glance
 
-Shared with the Chromium backend (same names, matching semantics):
+Main tools:
 
 - `callisto_extract` — typed rows from a CSS row selector plus field map; optional next-page pagination merges pages.
 - `callisto_run` runs up to 40 dependent steps in a 60-second budget. Use a scoped `wait_for` to verify a write and `read` to return its confirmation.
@@ -105,13 +95,6 @@ Shared with the Chromium backend (same names, matching semantics):
 feature returns false for that feature. Reload the extension after upgrading
 and check the flags before relying on newer actions.
 
-Extension 0.3.0 is published; broader store-upgrade validation remains a
-release gate.
-Version 0.3.0 adds [Full browser control](../../docs/full-browser-control.md).
-Enable it in the popup for automatic attachment, tab activation across windows,
-hidden-tab management and blank-tab creation/navigation. It requires an updated
-runtime; restart the MCP connection to load `tab_activate`, `tab_navigate` and
-`windows_list`. These features are available in the AMO 0.3.0 build.
 The agent can call `callisto_status` to check whether the bridge is connected,
 sharing and on the active tab without reading the page.
 
@@ -136,7 +119,7 @@ relay. Pair the browser once using `callisto_pair`; the extension remembers the
 credential and reconnects automatically. Later Codex and Claude MCP sessions
 reuse that relay, without pasting another code. A browser or relay reconnect
 clears tab sharing; with browser access already granted, the agent can select
-an existing tab again. **Stop sharing** releases only the current tab and keeps
+an existing tab again. **Stop sharing** releases every shared tab and keeps
 the browser paired. **Forget browser pairing** removes the credential from
 this extension and disconnects it.
 
@@ -272,11 +255,7 @@ For example, a search and result read can use one tool call:
 ]}
 ```
 
-Reload the extension and rebuild the MCP binary to expose the additional run
-actions. Close MCP clients, stop the old persistent relay with
-`packages/firefox-rs/target/release/callisto-firefox-tab-mcp --stop-relay` from
-the repository root, then restart the MCP connections so the host refreshes
-tool schemas. The deterministic action benchmark is
+The deterministic action benchmark is
 `node eval/agent-comparison/zen-actionability.mjs` from the repository root;
 `ZEN_BASELINE_REF` pins the baseline revision. It measures injected DOM code in
 disposable Chromium, not Zen or model cost.
@@ -300,8 +279,6 @@ rather than closing its tabs individually.
 an isolated workspace, and may contain those mirrored pins. Callisto does not
 remove or move the pins. The initial new tab can appear as `about:blank` while
 its URL loads; attachment retries that transition for up to eight seconds.
-The fixes for these live Zen observations have automated regression coverage,
-but the final window-attachment fix still needs a repeat live Zen test.
 
 ## Browser-wide access
 
@@ -380,18 +357,10 @@ may be visible.
 `callisto_status` reports browser permission state and known capability gaps.
 
 Firefox's normal WebExtension API does not implement Chromium's debugger API.
-Achieving trusted input and full Playwright-style execution requires a separate
-privileged/remote debugging transport. Ordinary extensions alone cannot supply
-that capability in a normally started Firefox process. The separate BiDi
-experiment does not remove this limitation for a browser started without a
-remote-debugging endpoint.
 
 Zen workspaces and Firefox containers are distinct: containers separate site
 cookies and logins. The bridge leaves the existing tab in its existing container
 and workspace. Moving it to a new container could lose the logged-in session.
-A controlled tab has a `[Callisto]` title prefix, including in Zen's tab sidebar.
-The original title is restored when sharing stops; site title changes are
-preserved. This marker does not isolate cookies.
 
 For new isolated agent tabs/windows, choose **Enable agent containers** and
 enable container creation. The contextual-identities API permission is declared
@@ -442,8 +411,8 @@ pairing, snapshot, fill, checkbox/select input, text search, screenshots, cookie
 browser-data reads, tab creation/selection/closing, multi-client ownership,
 file upload, frame input, handoff, navigation and release. That broader permission is used
 only in the test copy. The test does not verify the optional permission prompt,
-`activeTab`, the popup, real profiles or Zen.
-The automated test does not validate the normal `activeTab` permission flow.
+`activeTab`, the popup or real profiles. Set `CALLISTO_TEST_BROWSER=zen` to run it in
+Zen; see the [advanced runtime guide](../../docs/zen-advanced-runtime.md).
 
 The Firefox smoke test also verifies that a fresh MCP process reuses the live
 paired browser and that restarting the relay preserves pairing and triggers

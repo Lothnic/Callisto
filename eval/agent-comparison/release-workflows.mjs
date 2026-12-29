@@ -37,7 +37,6 @@ async function navigate(engine,path){
  if(engine==='browse')return browse(`await page.goto(${JSON.stringify(url)},{waitUntil:'domcontentloaded'}); return await page.locator('body').innerText()`);
  if(engine==='agent-browser'){await ab('open',url);return ab('get','text','body');}
  await call(engine,'callisto_navigate',{url});
- if(engine==='firefox')return data(await call(engine,'callisto_snapshot'));
  return data(await call(engine,'callisto_snapshot'));
 }
 async function workflow(engine,iteration){

@@ -124,7 +124,7 @@ fn lookup<'a>(full: &'a Value, op: &str) -> Result<&'a Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{session_recovery, tools};
+    use crate::{operation_contracts::catalog, session_recovery};
 
     #[test]
     fn host_selection_is_per_client_and_explicit_settings_win() {
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn compact_catalog_is_bounded_and_full_catalog_is_unchanged() {
-        let full = tools();
+        let full = catalog();
         let compact = advertised(&full, Profile::Compact);
         assert_eq!(compact.as_array().unwrap().len(), 1);
         assert_eq!(compact[0]["name"], "callisto");
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn every_advertised_operation_resolves_to_its_original_contract() {
-        let full = tools();
+        let full = catalog();
         for tool in full.as_array().unwrap() {
             let op = tool["name"]
                 .as_str()
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn discovery_does_not_dump_every_schema_and_rejects_invalid_envelopes() {
-        let full = tools();
+        let full = catalog();
         let Dispatch::Help(index) = dispatch(&full, &json!({"op":"help"})).unwrap() else {
             panic!("expected index")
         };
@@ -213,7 +213,7 @@ mod tests {
         let mut policy = session_recovery::Policy::default();
         let request = |op: &str, args: Value| {
             let Dispatch::Forward { name, arguments } =
-                dispatch(&tools(), &json!({"op":op,"args":args})).unwrap()
+                dispatch(&catalog(), &json!({"op":op,"args":args})).unwrap()
             else {
                 panic!("expected forward")
             };

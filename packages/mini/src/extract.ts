@@ -60,10 +60,9 @@ function extractPageInBrowser(spec: ExtractSpec): PageRows {
   return { rows, has_next, omitted: matches.length > limit }
 }
 
-async function stableDocument(mini: Mini, timeoutMs = 10_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
+async function stableDocument(mini: Mini): Promise<void> {
+  const deadline = Date.now() + 10_000
   while (Date.now() < deadline) {
-    mini.throwIfAborted()
     try {
       if (await mini.evaluate<boolean>(() => document.readyState === 'complete')) return
     } catch {
@@ -77,7 +76,6 @@ async function stableDocument(mini: Mini, timeoutMs = 10_000): Promise<void> {
 async function extractOnce(mini: Mini, spec: ExtractSpec): Promise<PageRows> {
   const deadline = Date.now() + 5_000
   for (;;) {
-    mini.throwIfAborted()
     try {
       return await mini.evaluate(extractPageInBrowser, spec)
     } catch (error) {
@@ -92,7 +90,6 @@ async function waitForAdvance(mini: Mini, spec: ExtractSpec, previous: PageRows)
   const before = JSON.stringify(previous.rows)
   let candidate = '', since = 0
   while (Date.now() < deadline) {
-    mini.throwIfAborted()
     let result: PageRows
     try { result = await mini.evaluate(extractPageInBrowser, spec) }
     catch { await mini.wait(100); continue } // A navigation may replace the document.
@@ -113,20 +110,18 @@ async function waitForAdvance(mini: Mini, spec: ExtractSpec, previous: PageRows)
  * that does not advance fails rather than returning duplicated rows.
  */
 export async function extractRows(mini: Mini, spec: ExtractSpec, limitTotal = 1000): Promise<ExtractResult> {
-  const limit = Math.max(1, Math.min(spec.limit ?? 500, 1000))
-  const maxPages = spec.paginate ? Math.max(1, Math.min(spec.paginate.max_pages ?? 10, 25)) : 1
+  const limit = spec.limit ?? 500
+  const maxPages = spec.paginate?.max_pages ?? 10
   const rows: Array<Record<string, string | number | null>> = []
-  let pages = 0
+  let pages = 1
   let truncated = false
   let result = await extractOnce(mini, { ...spec, limit })
-  for (let page = 0; page < maxPages; page++) {
-    mini.throwIfAborted()
-    pages++
+  for (;; pages++) {
     rows.push(...result.rows)
     if (result.omitted) truncated = true
     if (rows.length >= limitTotal) { if (rows.length > limitTotal || result.has_next) truncated = true; break }
     if (!spec.paginate || !result.has_next) break
-    if (page + 1 >= maxPages) { truncated = true; break }
+    if (pages >= maxPages) { truncated = true; break }
     await mini.clickSelector(spec.paginate.next)
     await stableDocument(mini)
     result = await waitForAdvance(mini, { ...spec, limit }, result)
@@ -138,6 +133,6 @@ export async function extractRows(mini: Mini, spec: ExtractSpec, limitTotal = 10
     rows: rows.slice(0, limitTotal),
     count: Math.min(rows.length, limitTotal),
     pages,
-    truncated: truncated || rows.length > limitTotal,
+    truncated,
   }
 }

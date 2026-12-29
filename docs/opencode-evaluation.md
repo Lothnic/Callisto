@@ -121,7 +121,7 @@ copies, prints or writes credentials.
 
 OpenCode names MCP tools `<server>_<tool>`. The transport receives the unchanged
 native name and arguments (`callisto` with `{op,args}` for compact Zen,
-`execute` with `{session,code}` for browse). The model sees `zen_callisto` or
+`execute` with `{tab,code}` for browse). The model sees `zen_callisto` or
 `browser_execute`; the runner records this host naming difference and adapts only
 the backend prompt's tool name. Tool schemas and results are not rewritten.
 
@@ -180,12 +180,6 @@ provider, model, paid endpoint or Codex. A `provider.free-limit` response with
 HTTP 429 is an infrastructure blocker, not a browser-task failure. Do not retry
 in a loop; wait for the reported `retryAfterMs` to elapse or change the account
 explicitly outside the benchmark.
-
-The 17 November 2026 attempt is saved under
-`eval/reports/opencode-deepseek-2026-11-17-blocked/`. A minimal preflight call
-succeeded, then the first tool-use preflight was rejected with
-`provider.free-limit` (HTTP 429, `retryAfterMs` about 16.8 hours). No measured
-browser trials were run and no comparison is claimed.
 
 ## Tests
 

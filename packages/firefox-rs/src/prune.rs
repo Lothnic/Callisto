@@ -7,8 +7,7 @@ use crate::snapshot::RawNode;
 pub struct PrunedNode {
     pub role: String,
     pub name: String,
-    pub description: Option<String>,
-    pub value: Option<String>,
+    pub value: String,
     pub state: Vec<String>,
     /// Stable DOM identity (the page-side WeakMap id). `None` for text nodes.
     pub node_id: Option<i64>,
@@ -18,20 +17,11 @@ pub struct PrunedNode {
 }
 
 // Roles hoisted away (children pulled up to parent). The wrapper-collapse
-// mechanism. RootWebArea/WebArea included: we never want the frame root itself.
+// mechanism. RootWebArea included: we never want the frame root itself.
 const TRANSPARENT: &[&str] = &[
     "RootWebArea",
-    "WebArea",
-    "none",
-    "presentation",
     "generic",
-    "GenericContainer",
-    "InlineTextBox",
-    "LineBreak",
     "paragraph",
-    "LayoutTable",
-    "LayoutTableRow",
-    "LayoutTableCell",
 ];
 
 // Roles the agent can act on — always kept, always get a ref.
@@ -76,8 +66,6 @@ const STRUCTURAL: &[&str] = &[
     "cell",
     "columnheader",
     "rowheader",
-    "dialog",
-    "alertdialog",
     "alert",
     "status",
     "tablist",
@@ -96,7 +84,7 @@ fn is_transparent(role: &str) -> bool {
     TRANSPARENT.contains(&role)
 }
 
-fn is_structural(role: &str) -> bool {
+pub fn is_structural(role: &str) -> bool {
     STRUCTURAL.contains(&role)
 }
 
@@ -156,16 +144,7 @@ fn to_pruned(node: &RawNode) -> PrunedNode {
     PrunedNode {
         role: node.role.clone(),
         name,
-        description: if node.description.is_empty() {
-            None
-        } else {
-            Some(node.description.clone())
-        },
-        value: if node.value.is_empty() {
-            None
-        } else {
-            Some(node.value.clone())
-        },
+        value: node.value.clone(),
         state: node.state.clone(),
         node_id: if node.id >= 0 { Some(node.id) } else { None },
         frame_id: node.frame_id.clone(),

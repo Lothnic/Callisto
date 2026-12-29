@@ -1,11 +1,9 @@
 """Human-readable progress for CLI/chat — what happened, what's next, issues.
 
-Other harnesses narrate the run; Callisto used to print opaque step lines.
 This module formats loop progress events into a scannable transcript.
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Callable
 
 import click
@@ -57,17 +55,6 @@ def format_session_banner(
     return lines
 
 
-def _extract_url_hint(text: str) -> str | None:
-    # Prefer explicit page.goto target in action detail
-    m = re.search(r"page\.goto\(\s*['\"]([^'\"]+)['\"]", text)
-    if m:
-        return m.group(1)
-    m = re.search(r"https?://[^\s'\"<>]+", text)
-    if m:
-        return m.group(0).rstrip(".,);]")
-    return None
-
-
 def _issue_lines(event: dict[str, Any]) -> list[str]:
     issues = list(event.get("issues") or [])
     summary = event.get("summary") or {}
@@ -75,29 +62,10 @@ def _issue_lines(event: dict[str, Any]) -> list[str]:
     title = str(summary.get("title") or "")
     blob = f"{title}\n{detail}".lower()
 
-    if summary.get("ok") is False and "error" not in " ".join(issues).lower():
-        err = detail or title
-        if err:
-            issues.append(err)
-
     if any(x in blob for x in ("blocked", "unable to access", "captcha", "access denied")):
         if not any("block" in i.lower() for i in issues):
             issues.append("Bot-wall / access block page detected")
-    if "stuck" in blob or "repeated the same" in blob or "thrashing" in blob:
-        if not any("stuck" in i.lower() or "thrash" in i.lower() for i in issues):
-            issues.append("Loop recovery: repeated/thrashing action")
-    if "single-action discipline" in blob:
-        issues.append("Model tried multiple tools in one turn (only first ran)")
-
-    # Dedup preserve order
-    seen: set[str] = set()
-    out: list[str] = []
-    for i in issues:
-        key = i.strip()
-        if key and key not in seen:
-            seen.add(key)
-            out.append(key)
-    return out
+    return [i for i in issues if i.strip()]
 
 
 class ProgressPrinter:
@@ -141,24 +109,18 @@ class ProgressPrinter:
         phase = event.get("phase") or ""
         if phase == "model_wait":
             click.echo(_fg(f"  ⏳ {msg}", "cyan"))
-        elif phase == "model_done":
-            ms = event.get("duration_ms")
-            if isinstance(ms, (int, float)) and ms >= 5000:
-                click.echo(
-                    _fg(
-                        f"  ⏱  {msg}  (slow model latency — not the browser)",
-                        "yellow",
-                    )
+        elif event["duration_ms"] >= 5000:
+            click.echo(
+                _fg(
+                    f"  ⏱  {msg}  (slow model latency — not the browser)",
+                    "yellow",
                 )
-            else:
-                click.echo(_fg(f"  ⏱  {msg}", "bright_black"))
+            )
         else:
-            click.echo(_fg(f"  ℹ {msg}", "cyan"))
+            click.echo(_fg(f"  ⏱  {msg}", "bright_black"))
 
     def _on_thought(self, event: dict[str, Any]) -> None:
-        text = (event.get("text") or "").strip()
-        if not text:
-            return
+        text = event["text"]
         # Always show a short "thinking" line so the run isn't a black box
         click.echo(_fg(f"  💭 thinking  {shorten(text, 160)}", "bright_black"))
         if self.verbose and len(text) > 160:
@@ -170,7 +132,7 @@ class ProgressPrinter:
         summary = event.get("summary") or {}
         title = summary.get("title") or event.get("call", {}).get("name", "tool")
         detail = summary.get("detail") or ""
-        url = event.get("url") or _extract_url_hint(detail) or _extract_url_hint(title)
+        url = event.get("url")
         if url:
             self._last_url = url
 
@@ -192,7 +154,7 @@ class ProgressPrinter:
         title = summary.get("title") or ("ok" if ok else "error")
         detail = summary.get("detail") or ""
         step = event.get("step", 0)
-        url = event.get("url") or _extract_url_hint(str(detail))
+        url = event.get("url")
         if url:
             self._last_url = url
 
@@ -213,8 +175,6 @@ class ProgressPrinter:
                     click.echo(_fg("│ SEEN     ", "bright_black") + shorten(snippet, 100))
             elif not issues:
                 click.echo(_fg("│ SEEN     ", "bright_black") + shorten(snippet, 100))
-        elif detail and not ok and not issues:
-            click.echo(_fg("│ DETAIL   ", "red") + shorten(str(detail), 120))
 
         if event.get("next_hint"):
             click.echo(_fg("│ NEXT     ", "cyan") + str(event["next_hint"]))

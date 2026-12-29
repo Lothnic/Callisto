@@ -1,8 +1,5 @@
-import pytest
-import json
-from callisto.compaction import compact, estimate_tokens
+from callisto.compaction import compact
 
-@pytest.mark.asyncio
 async def test_compaction_triggered_groups_transactions():
     messages = [
         {"role": "system", "content": "You are a helpful assistant."},

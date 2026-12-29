@@ -25,45 +25,18 @@ input isolation become release criteria ahead of further benchmark tuning.
   `visibilityState` is not `visible`, including the DOM input path.
 - `extension/browser-control.js` explicitly raises the window during
   `tab_select`, creates focused windows, and takes screenshots with
-  `captureVisibleTab`. These choices need a background-aware contract.
+  `captureVisibleTab`.
 - Trusted Zen input is already dispatched to an explicitly bound BiDi browsing
   context under an extension-owned lease, rather than through OS-global input.
 - Chromium Mini's isolated MCP mode already defaults to a headless browser.
   Attached mode binds an explicit CDP target; browse-connected mode delegates
   execution to browse and needs its own focus audit.
-- The recent host benchmark explicitly activated the fixture tab before each
-  task. It did not certify simultaneous human/agent work.
 
 A tab's active state, window/system focus, document visibility, and the focused
 form element are separate facts. One `active` boolean must not represent all of
 these in the session contract.
 
 ## Zen P0: an agent window that leaves the person in control
-
-This is the first product slice. Offer **Work in background** for a deliberately
-shared tab. Move that exact tab into a labelled agent window in the same browser
-profile, preserving the tab's login, container and current form/document state.
-Moving an existing tab and opening a fresh copy are different operations; do not
-reload or duplicate a partially completed form without an explicit choice.
-
-Implementation finding: Firefox ignores `focused:false` when creating windows.
-Window preparation is therefore an explicit popup action that may take focus
-once; the task starts on return to the other window. MCP calls cannot create it
-silently. Adopt/share the exact returned tab without running the current
-focus-raising `tab_select` path. The agent tab stays
-selected inside its own window while the person's window remains in front.
-Revalidate the tab/document/native binding after moving it. Keep all existing
-ownership, revocation and no-replay protections.
-
-The extension should show background progress, **View**, **Pause**, and **Take
-back**. View is the explicit focus-changing action. Take back revokes the lease
-before allowing further automated input. The host receives `needs_attention`
-when a step cannot run under the chosen focus policy; it must not repeatedly
-raise the window or switch input mechanisms.
-
-Zen mirrors pinned tabs into new windows. A new window is neither a security
-sandbox nor a clean workspace: only the exact granted tab receives an agent
-lease, and mirrored personal pins must not be moved, closed or adopted.
 
 Gate for automated execution after preparation: native fill, click, submit,
 select, frame/shadow input and navigation run
@@ -178,7 +151,7 @@ persistent workers**, then bring the Chromium paths through the same gates.
 Chromium's existing headless default can be documented immediately; it should
 not displace the Zen work.
 
-## Sources and exploratory evidence
+## Sources
 
 - [MDN: active tab can belong to an unfocused window](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab).
 - [MDN: window creation parameters; Firefox compatibility limitations apply](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/create).
@@ -187,23 +160,6 @@ not displace the Zen work.
 - [Chromium focus emulation protocol definition](https://github.com/ChromeDevTools/devtools-protocol/blob/master/pdl/domains/Emulation.pdl).
 - [Chrome headless windows are not displayed](https://developer.chrome.com/docs/automation-and-testing/headless).
 
-The original probe did not independently verify its display backend. Use the
-new concurrent-typing report linked from the usage guide for X11 evidence.
-
-The [exploratory Zen two-window probe](../research/2026-11-15-zen-background-window-probe.json)
-used Zen 1.14.9b in a disposable Xvfb profile. Native fill and Save completed in
-an unfocused window. The human fixture window remained focused, its pre-existing
-text stayed unchanged, and the extension recorded no window-focus event during
-the action. Final agent state confirmed both the intended field value and a
-trusted click result.
-
-This was one short action sequence. No simultaneous physical typing, media
-playback, minimize/occlusion matrix or sustained desktop workload was tested.
-Browser focus-event records alone do not certify OS focus/cursor isolation on
-every platform. The probe's human text was entered before the action; it is not
-a substitute for the concurrent-use release fixture.
-
-The tested Zen build rejected Classic WebDriver creation of a new window
+The tested Zen build (1.14.9b) rejected Classic WebDriver creation of a new window
 (`openWindow() not supported in Zen`). Creating the owned window through the
-existing WebExtension window API worked. Use that path for the first product
-slice rather than assuming all Firefox WebDriver window commands work in Zen.
+existing WebExtension window API worked.

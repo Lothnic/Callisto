@@ -6,10 +6,7 @@
 - Select native tools automatically for OpenCode and preserve host-specific initialization instructions; keep explicit profile overrides.
 - Add focused snapshots, independent scoped diffs, shorter document-safe refs, option labels, bounded waits and compact action feedback.
 - Add lease-bound console/dialog controls, viewport sizing, richer screenshots and pixel comparisons, drag, page-provided WebMCP, trusted human recordings/demonstrations, and verified named tab handles.
-- Add local Firefox/Zen correctness coverage. Comparative benchmark work remains pending approval.
-
-
-## Unreleased
+- Add local Firefox/Zen correctness coverage.
 
 ### Firefox and Zen runtime
 
@@ -30,8 +27,8 @@
   diffs with explicit changed-order and capture-limit metadata.
 - Retain failed-action checkpoints and interrupted outcomes; inspect incomplete
   captures and enforce explicit benchmark field/screenshot requirements.
-- Validate disposable Firefox and Zen workflows and real HAR parsing. Extension
-  distribution remains unsigned; a signed-in host now drives the local matched pilot.
+- Validate disposable Firefox and Zen workflows and real HAR parsing. A
+  signed-in host now drives the local matched pilot.
 
 ### Host-agent evaluation
 

@@ -94,32 +94,14 @@ hashes, API mode and identity preparation are recorded in runtime metadata.
 ### OpenCode host
 
 Set `BENCH_HOST=opencode` to run the same six tasks through fresh OpenCode
-conversations instead of Codex. The narrow adapter in `opencode-host.mjs` uses a
-private HOME/XDG tree, an empty workspace, a private MCP transport to the owned
-session, native MCP tool schemas (`codemode:false`), and deny-all permissions
-except `zen_callisto` (compact Callisto) or `browser_execute` (browse). It
-removes inherited OpenCode session/config state and provider credentials,
-disables project instructions and shell/web/skill/subagent tools, sets a fixed
-title to avoid hidden title generation, and disables automatic compaction.
-
-```sh
-BENCH_HOST=opencode \
-BENCH_ENGINES=zen,browse \
-BENCH_ZEN_TOOL_PROFILE=compact \
-BENCH_OUTPUT_DIR=/tmp/new-opencode-run \
-BROWSE_EXTENSION_PATH=/absolute/path/to/pinned/browse-extension \
-xvfb-run -a node eval/agent-comparison/real-world-agent.mjs
-```
-
+conversations instead of Codex.
 The default OpenCode model is `opencode/deepseek-v4.1-flash-free#high`; override
 with `BENCH_OPENCODE_MODEL` and `BENCH_OPENCODE_VARIANT`. Only the compact
-Callisto catalog is supported by this adapter. A model-call preflight runs
-before browser provisioning; a genuine quota/auth failure writes
-`preflight-opencode.json` and `run-error.json` and stops without a fallback.
-Every trial also verifies the served provider/model/variant through
-`opencode session export`. Full reproduction, event and usage semantics, and
+Callisto catalog is supported by this adapter. Full reproduction, event and usage semantics, and
 the blocked 17 November attempt are documented in
 [the OpenCode evaluation guide](../../docs/opencode-evaluation.md).
+
+These commands use the default Codex host:
 
 ```sh
 cargo build --locked --manifest-path packages/firefox-rs/Cargo.toml --bin callisto-firefox-tab-mcp
@@ -196,14 +178,7 @@ node eval/agent-comparison/real-world-report.mjs /tmp/existing-real-world-run
 uv run --with matplotlib python eval/agent-comparison/real-world-plot.py /tmp/existing-real-world-run
 ```
 
-## Pinned priority 5 screening
-
-The [17 November screening report](../reports/step5-2026-11-17/README.md) compares
-compact Callisto on Zen with pinned Browse CLI/extension 0.1.1 through Codex
-Luna. Public reads keep the controlled facade; owned account writes and the
-small official WebArena Verified retrieval subset forward native initialization
-instructions. These are separate suites, not one pooled score. OpenCode's
-free-model quota blocked its availability preflight; no fallback was used.
+## Pinned screening
 
 See [reproduction, judges and measurement boundaries](../../docs/step5-evaluation.md).
 `BROWSE_BINARY` and `BROWSE_EXTENSION_PATH` select private pinned inputs without

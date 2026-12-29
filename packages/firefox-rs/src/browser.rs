@@ -53,20 +53,8 @@ impl BrowserKind {
 
 pub struct LaunchOptions {
     pub kind: BrowserKind,
-    pub executable: Option<PathBuf>,
     pub headless: bool,
     pub viewport: (u32, u32),
-}
-
-impl Default for LaunchOptions {
-    fn default() -> Self {
-        Self {
-            kind: BrowserKind::Firefox,
-            executable: None,
-            headless: true,
-            viewport: (1440, 900),
-        }
-    }
 }
 
 /// How to reach a browser that is already running.
@@ -86,8 +74,6 @@ pub struct Browser {
     pub context: String,
     pub child: Option<Child>,
     pub profile: PathBuf,
-    pub port: u16,
-    pub kind: BrowserKind,
     pub owned: bool,
 }
 
@@ -95,6 +81,7 @@ struct LaunchSpec {
     program: String,
     args: Vec<String>,
     profile: PathBuf,
+    port: u16,
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -137,10 +124,7 @@ fn profile_root(kind: BrowserKind) -> PathBuf {
     }
 }
 
-fn executable_for(kind: BrowserKind, explicit: Option<PathBuf>) -> Option<PathBuf> {
-    if let Some(path) = explicit {
-        return Some(path);
-    }
+fn executable_for(kind: BrowserKind) -> Option<PathBuf> {
     let env_key = match kind {
         BrowserKind::Firefox => "CALLISTO_FIREFOX_PATH",
         BrowserKind::Zen => "CALLISTO_ZEN_PATH",
@@ -171,8 +155,6 @@ fn free_port() -> Result<u16> {
 fn launch_spec(options: &LaunchOptions) -> Result<LaunchSpec> {
     let suffix = rand::random::<u64>();
     let root = profile_root(options.kind);
-    std::fs::create_dir_all(&root)
-        .with_context(|| format!("could not create profile root {}", root.display()))?;
     let profile = root.join(format!("callisto-{}-{suffix:016x}", options.kind.as_str()));
 
     let port = free_port()?;
@@ -189,20 +171,19 @@ fn launch_spec(options: &LaunchOptions) -> Result<LaunchSpec> {
     args.push("about:blank".into());
 
     let (program, args) = match options.kind {
-        BrowserKind::Zen if flatpak_zen() && options.executable.is_none() => {
+        BrowserKind::Zen if flatpak_zen() => {
             let mut flatpak_args = vec!["run".to_string(), "app.zen_browser.zen".to_string()];
             flatpak_args.extend(args);
             ("flatpak".to_string(), flatpak_args)
         }
         _ => {
-            let executable =
-                executable_for(options.kind, options.executable.clone()).ok_or_else(|| {
-                    anyhow!(
-                        "could not find a {} executable; set CALLISTO_{}_PATH",
-                        options.kind.as_str(),
-                        options.kind.as_str().to_ascii_uppercase()
-                    )
-                })?;
+            let executable = executable_for(options.kind).ok_or_else(|| {
+                anyhow!(
+                    "could not find a {} executable; set CALLISTO_{}_PATH",
+                    options.kind.as_str(),
+                    options.kind.as_str().to_ascii_uppercase()
+                )
+            })?;
             (executable.display().to_string(), args)
         }
     };
@@ -211,13 +192,8 @@ fn launch_spec(options: &LaunchOptions) -> Result<LaunchSpec> {
         program,
         args,
         profile,
+        port,
     })
-}
-
-fn port_from_args(args: &[String]) -> Option<u16> {
-    args.iter()
-        .find_map(|arg| arg.strip_prefix("--remote-debugging-port="))
-        .and_then(|port| port.parse().ok())
 }
 
 async fn subscribe(bidi: &Bidi) {
@@ -267,7 +243,7 @@ async fn evaluate_in(bidi: &Bidi, context: &str, expression: &str) -> Result<Val
     Ok(remote_to_json(result.get("result").unwrap_or(&Value::Null)))
 }
 
-fn top_level_contexts(tree: &Value) -> Vec<(String, String, String)> {
+fn top_level_contexts(tree: &Value) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let Some(contexts) = tree.get("contexts").and_then(Value::as_array) else {
         return out;
@@ -287,107 +263,69 @@ fn top_level_contexts(tree: &Value) -> Vec<(String, String, String)> {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
-            context
-                .get("userContext")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
         ));
     }
     out
 }
 
-/// Pick the tab a person is actually looking at: an explicit context wins,
-/// then an explicit tab selector, then the focused tab, then the visible one.
+/// Pick the requested tab: an explicit context wins over a tab selector.
 ///
-/// Zen reports stale `url` values from `getTree` and can report several tabs
-/// as visible, so ask each tab for its own href and prefer a real page over
-/// the blank startup tab.
+/// Zen reports stale `url` values from `getTree`, so ask each tab for its own
+/// href.
 async fn pick_context(bidi: &Bidi, tree: &Value, options: &AttachOptions) -> Result<String> {
     let tabs = top_level_contexts(tree);
     if tabs.is_empty() {
         bail!("browser returned no browsing context");
     }
     if let Some(context) = &options.context {
-        if tabs.iter().any(|(id, _, _)| id == context) {
+        if tabs.iter().any(|(id, _)| id == context) {
             return Ok(context.clone());
         }
         bail!("browsing context {context} is not open");
     }
 
-    let mut described: Vec<(String, String, bool, bool)> = Vec::new();
-    for (id, url, _) in &tabs {
-        let info = evaluate_in(
-            bidi,
-            id,
-            "JSON.stringify({href:location.href,state:document.visibilityState,focus:document.hasFocus()})",
-        )
-        .await
-        .ok()
-        .and_then(|value| {
-            value
-                .as_str()
-                .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        })
-        .unwrap_or(Value::Null);
-        let href = info
-            .get("href")
-            .and_then(Value::as_str)
+    let Some(tab) = &options.tab else { bail!("no tab selector was given") };
+    let mut described: Vec<(String, String)> = Vec::new();
+    for (id, url) in &tabs {
+        let href = evaluate_in(bidi, id, "location.href")
+            .await
+            .ok()
+            .and_then(|href| href.as_str().map(str::to_string))
             .filter(|href| !href.is_empty())
-            .unwrap_or(url)
-            .to_string();
-        let visible = info.get("state").and_then(Value::as_str) == Some("visible");
-        let focused = info.get("focus").and_then(Value::as_bool) == Some(true);
-        described.push((id.clone(), href, visible, focused));
+            .unwrap_or_else(|| url.clone());
+        described.push((id.clone(), href));
     }
 
-    if let Some(tab) = &options.tab {
-        if let Ok(index) = tab.parse::<usize>() {
-            if let Some((id, _, _, _)) = described.get(index) {
-                return Ok(id.clone());
-            }
-            bail!(
-                "tab index {index} is out of range ({} tabs open)",
-                described.len()
-            );
+    if let Ok(index) = tab.parse::<usize>() {
+        if let Some((id, _)) = described.get(index) {
+            return Ok(id.clone());
         }
-        let needle = tab.to_lowercase();
-        let matching:Vec<_>=described
-            .iter()
-            .filter(|(_, href, _, _)| href.to_lowercase().contains(&needle)).collect();
-        if matching.len()>1{bail!("Tab selector is ambiguous; use CALLISTO_BIDI_CONTEXT");}
-        if let Some((id,_,_,_))=matching.first(){return Ok(id.clone());}
-        let mut matching_titles=Vec::new();
-        for (id, _, _, _) in &described {
-            if let Ok(title) = evaluate_in(bidi, id, "document.title").await {
-                if title
-                    .as_str()
-                    .map(|title| title.to_lowercase().contains(&needle))
-                    .unwrap_or(false)
-                {
-                    matching_titles.push(id.clone());
-                }
-            }
-        }
-        if matching_titles.len()>1{bail!("Tab selector is ambiguous; use CALLISTO_BIDI_CONTEXT");}
-        if let Some(id)=matching_titles.first(){return Ok(id.clone());}
-        bail!("no tab matching {tab:?}");
+        bail!(
+            "tab index {index} is out of range ({} tabs open)",
+            described.len()
+        );
     }
-
-    let real = |href: &str| !href.is_empty() && href != "about:blank";
-    let pick = described
+    let needle = tab.to_lowercase();
+    let matching:Vec<_>=described
         .iter()
-        .find(|(_, href, _, focused)| *focused && real(href))
-        .or_else(|| {
-            described
-                .iter()
-                .find(|(_, href, visible, _)| *visible && real(href))
-        })
-        .or_else(|| described.iter().find(|(_, href, _, _)| real(href)))
-        .or_else(|| described.iter().find(|(_, _, _, focused)| *focused))
-        .or_else(|| described.first())
-        .map(|(id, _, _, _)| id.clone());
-    pick.ok_or_else(|| anyhow!("browser returned no usable tab"))
+        .filter(|(_, href)| href.to_lowercase().contains(&needle)).collect();
+    if matching.len()>1{bail!("Tab selector is ambiguous; use CALLISTO_BIDI_CONTEXT");}
+    if let Some((id,_))=matching.first(){return Ok(id.clone());}
+    let mut matching_titles=Vec::new();
+    for (id, _) in &described {
+        if let Ok(title) = evaluate_in(bidi, id, "document.title").await {
+            if title
+                .as_str()
+                .map(|title| title.to_lowercase().contains(&needle))
+                .unwrap_or(false)
+            {
+                matching_titles.push(id.clone());
+            }
+        }
+    }
+    if matching_titles.len()>1{bail!("Tab selector is ambiguous; use CALLISTO_BIDI_CONTEXT");}
+    if let Some(id)=matching_titles.first(){return Ok(id.clone());}
+    bail!("no tab matching {tab:?}");
 }
 
 fn attach_endpoint(options: &AttachOptions) -> Result<String> {
@@ -420,11 +358,6 @@ fn validate_endpoint(endpoint:&str)->Result<()> {
 /// Attach to an already-running browser and select the tab to take over.
 pub async fn attach(options: AttachOptions) -> Result<Browser> {
     let endpoint = attach_endpoint(&options)?;
-    let port = endpoint
-        .rsplit_once(':')
-        .and_then(|(_, rest)| rest.split('/').next())
-        .and_then(|port| port.parse::<u16>().ok())
-        .unwrap_or(0);
     let bidi = Bidi::connect(&endpoint)
         .await
         .with_context(|| format!("could not connect to {endpoint}"))?;
@@ -444,16 +377,14 @@ pub async fn attach(options: AttachOptions) -> Result<Browser> {
         context,
         child: None,
         profile: PathBuf::new(),
-        port,
-        kind: BrowserKind::Custom,
         owned: false,
     })
 }
 
 pub async fn launch(options: LaunchOptions) -> Result<Browser> {
     let spec = launch_spec(&options)?;
-    let port = port_from_args(&spec.args).ok_or_else(|| anyhow!("missing debugging port"))?;
-    std::fs::create_dir_all(&spec.profile)?;
+    std::fs::create_dir_all(&spec.profile)
+        .with_context(|| format!("could not create profile {}", spec.profile.display()))?;
     let log_path = spec.profile.join("callisto-browser.log");
     let log = std::fs::File::create(&log_path)
         .with_context(|| format!("could not create {}", log_path.display()))?;
@@ -479,9 +410,8 @@ pub async fn launch(options: LaunchOptions) -> Result<Browser> {
         );
     }
 
-    let url = format!("ws://127.0.0.1:{port}/session");
+    let url = format!("ws://127.0.0.1:{}/session", spec.port);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    let mut last_error = None;
     let bidi = loop {
         if tokio::time::Instant::now() > deadline {
             let log = std::fs::read_to_string(&log_path).unwrap_or_default();
@@ -491,10 +421,7 @@ pub async fn launch(options: LaunchOptions) -> Result<Browser> {
         }
         match Bidi::connect(&url).await {
             Ok(bidi) => break bidi,
-            Err(error) => {
-                last_error = Some(error);
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
         }
     };
 
@@ -535,14 +462,11 @@ pub async fn launch(options: LaunchOptions) -> Result<Browser> {
     )
     .await;
 
-    let _ = last_error;
     Ok(Browser {
         bidi,
         context,
         child: Some(child),
         profile: spec.profile,
-        port,
-        kind: options.kind,
         owned: true,
     })
 }

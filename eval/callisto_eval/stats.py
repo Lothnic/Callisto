@@ -6,22 +6,20 @@ from statistics import mean, median
 from .types import TaskResult
 
 
-def bootstrap_ci(values: list[float], *, seed: int = 0, samples: int = 1000, alpha: float = 0.05) -> tuple[float, float]:
+def bootstrap_ci(values: list[float]) -> tuple[float, float]:
     if not values:
         return (0.0, 0.0)
     if len(values) == 1:
         return (values[0], values[0])
 
-    rng = random.Random(seed)
+    rng = random.Random(0)
     means: list[float] = []
     n = len(values)
-    for _ in range(samples):
+    for _ in range(1000):
         draw = [values[rng.randrange(n)] for _ in range(n)]
         means.append(mean(draw))
     means.sort()
-    lo = means[int((alpha / 2) * samples)]
-    hi = means[int((1 - alpha / 2) * samples) - 1]
-    return (lo, hi)
+    return (means[25], means[974])  # the middle 95%
 
 
 def summarize(results: list[TaskResult]) -> dict[str, float | int | list[float]]:

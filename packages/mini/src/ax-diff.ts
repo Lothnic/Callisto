@@ -10,16 +10,13 @@ interface RefLine {
 const REF_RE = /\[(ax-\d+)\]/
 
 function displayLine(line: string): string {
-  return line
-    .trim()
-    .replace(/^\[(ax-\d+)\]\s+/, '$1 ')
+  return line.replace(/^\[(ax-\d+)\]\s+/, '$1 ')
 }
 
 function refLines(text: string): RefLine[] {
   const out: RefLine[] = []
   for (const raw of text.split('\n')) {
     const line = raw.trim()
-    if (!line) continue
     const m = line.match(REF_RE)
     if (!m) continue
     out.push({ ref: m[1], line })

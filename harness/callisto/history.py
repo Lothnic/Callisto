@@ -35,11 +35,7 @@ def assistant_tool_calls_msg(calls: list[ToolCall]) -> dict[str, Any]:
                 "type": "function",
                 "function": {
                     "name": c["name"],
-                    "arguments": (
-                        json.dumps(c["arguments"])
-                        if not isinstance(c["arguments"], str)
-                        else c["arguments"]
-                    ),
+                    "arguments": json.dumps(c["arguments"]),
                 },
             }
             for c in calls
@@ -59,7 +55,7 @@ def user_msg(content: str) -> dict[str, Any]:
     return {"role": "user", "content": content}
 
 
-def shorten(text: str, limit: int = 240) -> str:
+def shorten(text: str, limit: int) -> str:
     text = " ".join(text.strip().split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -67,11 +63,7 @@ def shorten(text: str, limit: int = 240) -> str:
 def code_summary(code: str) -> str:
     if "page.accessibility.snapshot" in code:
         return "Snapshot page" if "diff" not in code else "Snapshot page diff"
-    if "page.goto" in code:
-        return shorten(code, 120)
-    if ".click(" in code:
-        return shorten(code, 120)
-    if ".fill(" in code:
+    if any(s in code for s in ("page.goto", ".click(", ".fill(")):
         return shorten(code, 120)
     if "page.evaluate" in code:
         return "Evaluate page script"
@@ -82,12 +74,12 @@ def code_summary(code: str) -> str:
 
 def tool_summary(call: ToolCall) -> dict[str, str]:
     name = call["name"]
-    args = call.get("arguments", {})
+    args = call["arguments"]
     if name == "repl":
-        code = str(args.get("code", "")) if isinstance(args, dict) else ""
+        code = str(args.get("code", ""))
         return {"title": code_summary(code), "detail": shorten(code, 500)}
     if name == "bash":
-        cmd = str(args.get("cmd", "")) if isinstance(args, dict) else ""
+        cmd = str(args.get("cmd", ""))
         return {"title": f"Run shell: {shorten(cmd, 80)}", "detail": shorten(cmd, 500)}
     return {
         "title": f"Run {name}",
@@ -143,11 +135,8 @@ def find_last_snapshot(history: list[dict[str, Any]]) -> str | None:
     """Find the most recent accessibility snapshot in the conversation history."""
     for msg in reversed(history):
         if msg.get("role") == "tool":
-            content = msg.get("content", "")
-            if not content:
-                continue
             try:
-                data = json.loads(content)
+                data = json.loads(msg["content"])
                 val = data.get("value")
                 if isinstance(val, str) and "[ax-" in val:
                     return val

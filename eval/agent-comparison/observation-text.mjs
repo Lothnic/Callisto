@@ -11,7 +11,7 @@ function decoded(text){
 export function observationTextValues(value){
  if(typeof value==='string'){
   const parsed=decoded(value);
-  return parsed!==undefined&&parsed!==value?[value,...observationTextValues(parsed)]:[value];
+  return parsed!==undefined?[value,...observationTextValues(parsed)]:[value];
  }
  if(Array.isArray(value))return value.flatMap(observationTextValues);
  if(value&&typeof value==='object')return Object.values(value).flatMap(observationTextValues);

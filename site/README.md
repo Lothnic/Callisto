@@ -56,36 +56,14 @@ Then visit <http://127.0.0.1:8087/>.
   Run `node --test scripts/site-install.test.mjs` for backend, host registration,
   path-preservation and failed-build coverage. A real Linux source install and
   OpenCode registration are recorded in `eval/reports/installer-2026-11-16.md`.
-
-## Current source capabilities
-
-The Zen/Firefox section describes extension-owned optional trusted input, stable
-snapshot captures, scoped network/API inspection and explicit failure evidence.
-The background agent-window feature ships in extension 0.2.0: user preparation may focus
-it once, then execution starts after returning to another window. The saved
-concurrent-use check covers headful Zen X11 only; do not imply inactive-tab,
-minimized-window or cross-platform support. See `docs/background-work.md`.
-The installer defaults to the Zen bridge from a pinned revision; Chromium is
-an explicit option. Keep source availability, signed distribution and benchmark
-results distinct. The 15 November persistent-profile checks and observation byte measurements
-are not a browse time/cost comparison or a benchmark judge run. The matched
-pilot now runs a signed-in Codex host through native MCP tools; the credit-blocked
-Hy3 API preflight is historical and does not block host-agent use. The alpha guide describes a local
-Linux x64 build, not a published signed extension.
-Mozilla Add-ons now publishes extension 0.3.0 at
-<https://addons.mozilla.org/en-US/firefox/addon/callisto/>. Keep that link visible
-while explaining that the extension needs the separately built runtime.
-Publication does not validate all store upgrades or permanent-install behavior
-in Zen. See
-`docs/published-extension.md`.
-
-The installer pins runtime source with the compact single-tool MCP interface.
-Restart the agent’s MCP connection after installing it; this interface change
-does not require an add-on update. `CALLISTO_TOOL_PROFILE=full` advertises the
-legacy named catalog. See `docs/compact-tools.md`. Full browser control mode
-needs extension 0.3.0 or later, available on AMO. The latest version, 0.3.1, adds branded icons and is awaiting Mozilla approval.
-The runtime continues negotiating capabilities with
-older extensions. See `docs/full-browser-control.md`.
+- Do not imply inactive-tab, minimized-window or cross-platform support; see
+  `docs/background-work.md`.
+- Keep source availability, signed distribution and benchmark results distinct.
+  The 15 November recovery and observation-size checks are not a browse comparison.
+- Keep the Mozilla link visible and say that the extension needs the separately
+  built runtime; see `docs/published-extension.md`.
+- The pinned runtime has the compact single-tool interface; see
+  `docs/compact-tools.md`.
 
 ## Add-on installation flow
 

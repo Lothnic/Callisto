@@ -3,18 +3,17 @@ const fullBrowserPermissions = {origins:['<all_urls>'],permissions:['tabs','cook
 const fullControlPermissions = {origins:['<all_urls>'],permissions:[...fullBrowserPermissions.permissions,'tabHide']};
 const browserActions = ['tab_name','tab_resolve','background','tabs_list','windows_list','tab_select','tab_activate','tab_create','tab_navigate','window_create','window_close','agent_container','tab_close','back','forward','reload','screenshot','cookies_list','cookie_set','cookie_remove','bookmarks_search','history_search','downloads_search','download'];
 let namedTabWrites=Promise.resolve();
-const namedTabStorage=()=>browser.storage.local;
 async function updateNamedTabs(change){
   const work=namedTabWrites.then(async()=>{
-    const saved=await namedTabStorage().get('callistoNamedTabs');
+    const saved=await browser.storage.local.get('callistoNamedTabs');
     const names={...(saved.callistoNamedTabs ?? {})};
-    const result=await change(names);await namedTabStorage().set({callistoNamedTabs:names});return result;
+    const result=await change(names);await browser.storage.local.set({callistoNamedTabs:names});return result;
   });namedTabWrites=work.catch(()=>{});return work;
 }
 async function resolveNamedTab(name){
   if(typeof name!=='string'||!name.trim()||name.length>100)throw new Error('tab_name must be 1–100 characters.');
   await namedTabWrites;
-  const saved=await namedTabStorage().get('callistoNamedTabs');
+  const saved=await browser.storage.local.get('callistoNamedTabs');
   const entry=saved.callistoNamedTabs?.[name];
   if(!entry || typeof entry.token!=='string')throw new Error('Unknown tab_name; assign it with browser action=tab_name first.');
   const candidates=[entry.id,...(await browser.tabs.query({})).map(t=>t.id).filter(id=>id!==entry.id)];
@@ -30,7 +29,7 @@ function webUrl(value) {
   if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw new Error('Expected an HTTP(S) URL without credentials.');
   return url.href;
 }
-function tabUrl(value){return value===undefined||value==='about:blank'?'about:blank':value==='about:newtab'?value:webUrl(value);}
+function tabUrl(value){return value===undefined||value==='about:blank'?'about:blank':webUrl(value);}
 async function activateBrowserTab(id,session,owner){
   session.guard(owner);session.assertAvailable(id);
   let tab=await browser.tabs.get(id);session.guard(owner);
@@ -39,8 +38,8 @@ async function activateBrowserTab(id,session,owner){
     await browser.tabs.show(id);session.guard(owner);
   }
   tab=await browser.tabs.update(id,{active:true});session.guard(owner);
-  const window=browser.windows.get?await browser.windows.get(tab.windowId):null;session.guard(owner);
-  await browser.windows.update(tab.windowId,{focused:true,...(window?.state==='minimized'?{state:'normal'}:{})});session.guard(owner);
+  const window=await browser.windows.get(tab.windowId);session.guard(owner);
+  await browser.windows.update(tab.windowId,{focused:true,...(window.state==='minimized'?{state:'normal'}:{})});session.guard(owner);
   return tab;
 }
 async function browserControl(args, session, owner) {
@@ -150,8 +149,7 @@ async function browserControl(args, session, owner) {
       }
       if (args.action === 'back') await browser.tabs.goBack(session.selected);
       else if (args.action === 'forward') await browser.tabs.goForward(session.selected);
-      else if (args.action === 'reload') await browser.tabs.reload(session.selected);
-      else throw new Error('Unsupported browser action.');
+      else await browser.tabs.reload(session.selected);
       return {navigationStarted:true};
     }
   }
@@ -176,5 +174,4 @@ async function creationStore(args, session) {
   if(args.agent_container)return (await agentContainer()).cookieStoreId;
   if(args.cookie_store_id)return String(args.cookie_store_id);
   if(session.selected!==null)return (await browser.tabs.get(session.selected)).cookieStoreId;
-  return undefined;
 }

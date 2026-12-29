@@ -18,11 +18,9 @@ Published extension **0.3.0** adds [Full browser control](full-browser-control.m
 automatic page attachment, hidden-tab activation and blank-tab navigation.
 Use the updated runtime to enable this mode; 0.2.0 does not expose it.
 
-The latest version, **0.3.1**, adds the Callisto orbital icons for the toolbar
-and add-on manager. It has been submitted and is awaiting Mozilla approval.
-Mozilla's public metadata still reports 0.3.0 at the verification above; the
-store listing will offer 0.3.1 once Mozilla publishes it.
-The same icons are available in `assets/brand/` for the store listing.
+The store version, **0.3.1**, adds the Callisto orbital icons for the toolbar
+and add-on manager.
+The same icons are in `packages/firefox-rs/extension/` for the store listing.
 
 ## Install and connect
 

@@ -1,5 +1,6 @@
 import {createServer} from 'node:http';
 export const tasks=[{id:'form',instruction:'Enter Mango in Fruit and submit the form. Report the resulting heading.',answer:'Saved Mango',state:true},{id:'grid',instruction:'Find the total Amount of every order across both pages. Report a number.',answer:210},{id:'frame',instruction:'Confirm the action inside the embedded frame, including its open shadow root. Report confirmed.',answer:'confirmed',state:true},{id:'search',instruction:'Find the stock quantity for Aster helmet. Report the integer quantity.',answer:17}];
+export const zenTools=['callisto_snapshot','callisto_run','callisto_extract','callisto_find','callisto_click','callisto_fill','callisto_press','callisto_submit','callisto_frames','callisto_frame','callisto_page'];
 export function createFixtureServer(){return createServer((req,res)=>{
  const url=new URL(req.url,'http://fixture');res.setHeader('Content-Type','text/html; charset=utf-8');let body='';
  if(url.pathname==='/form')body='<form action="/saved"><label>Fruit <input name="fruit" required></label><button>Save</button></form>';

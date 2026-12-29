@@ -2,20 +2,10 @@
 
 These source features are experimental. A Linux x64 alpha is described in the [alpha guide](alpha-guide.md).
 [Install the published Firefox/Zen add-on](published-extension.md); install its matching
-local bridge using the [setup guide](getting-started.md). The
-[matched host pilot](host-agent-evaluation.md) connects the signed-in Codex agent
-over MCP; Callisto does not require its own model API credential. The earlier Hy3
-API preflight was credit-blocked and is kept as historical evidence. The extension can now use trusted BiDi input
+local bridge using the [setup guide](getting-started.md).
+The extension can now use trusted BiDi input
 under its shared-tab ownership contract. The standalone `zen-bidi` server remains
 a separate control path.
-
-## Work alongside your agent
-
-[Prepare background work](background-work.md) moves the exact shared tab into
-a labelled agent window. User preparation may take focus once. Return to another
-window to start; execution then refuses focus-changing operations and pauses
-when brought forward. Headful concurrent typing/media is verified on Zen X11
-only. Inactive tabs and minimized windows remain separate work.
 
 ## One lease for observations, input, network and evidence
 
@@ -63,7 +53,10 @@ CALLISTO_BIDI_PORT=9222 CALLISTO_TAB='https://example.com/' node scripts/callist
 
 Start the browser deliberately with a remote-debugging port first. A normal
 already-running Zen process cannot be upgraded silently; enabling debugging may
-require restarting that browser. `CALLISTO_BIDI_URL` accepts an explicit loopback
+require restarting that browser. The debugging port has
+[no authentication or encryption](https://firefox-source-docs.mozilla.org/remote/Security.html):
+any local process can use it to control the browser, and Callisto's pairing does
+not protect it. `CALLISTO_BIDI_URL` accepts an explicit loopback
 `ws://` endpoint instead of a port. Remote hosts, credentials and query parameters
 are rejected. There is no process scan or implicit tab choice.
 
@@ -215,9 +208,7 @@ envelope accepted by the inspected auto-evaluator. It is not a reconstruction of
 the original model's thoughts/actions. Verified export validates the typed response
 and captured HAR with its pinned native parser. Supply `--requirements` to enforce
 an explicit task evidence contract in addition to parser validation. Neither export runs a judge or produces a score.
-Original WebArena still needs its live environment/evaluator. The generic eval
-runner now retains only agent-supplied artifact links that actually exist inside
-the run, instead of publishing placeholder screenshot/trace paths.
+Original WebArena still needs its live environment/evaluator.
 
 See the [primary-source trace requirement research](../research/2026-11-14-benchmark-trace-requirements.md)
 for pinned evaluator revisions and the distinction between runner outputs and
@@ -262,9 +253,7 @@ permissions and automatic fixture sharing belong only to the disposable test.
 
 Rebuild the binaries, reload the extension, close MCP clients, stop the previous
 relay with `packages/firefox-rs/target/release/callisto-firefox-tab-mcp --stop-relay`,
-and restart MCP connections to refresh tool schemas. The implementation tests did
-not restart or change the user's existing Zen profile. Permanent distribution and
-new matched agent results still require working model access.
+and restart MCP connections to refresh tool schemas.
 
 ## Recovery and measurement validation — 15 November 2026
 
@@ -276,9 +265,7 @@ reconnects while tab access still requires explicit reacquisition. The surviving
 stdio proxy refuses writes until a prior trusted-input choice is re-established.
 Failed trusted enablement remains in trusted mode instead of allowing DOM input.
 
-The suite creates a genuine owned WebDriver tab. Zen's internal empty-workspace
-placeholder is not an ordinary extension-visible tab; navigating that placeholder
-was a test-fixture startup error. No personal browser or profile is used.
+No personal browser or profile is used.
 
 Run `node eval/agent-comparison/session-recovery.mjs`, or set
 `CALLISTO_TEST_BROWSER=firefox` and a fresh `RECOVERY_OUTPUT`. Override

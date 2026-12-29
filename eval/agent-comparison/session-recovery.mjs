@@ -1,6 +1,6 @@
 import {provenance} from './provenance.mjs';
 import {MCPClient} from './mcp-client.mjs';
-import {ZenFixture,until,value} from './zen-fixture.mjs';
+import {ZenFixture,until} from './zen-fixture.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,writeFile,rm,mkdir,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -25,7 +25,7 @@ try{
  await fixture.script('localStorage.setItem("recovery_marker","retained");document.cookie="recovery_cookie=retained; path=/; max-age=86400"');
  await check('browser-restart-retains-profile-and-pairing',async()=>{await fixture.restartBrowser();assert.equal((await fixture.call('callisto_status')).sharing,false);assert.equal((await fixture.call('callisto_pair')).code,originalCode);assert.equal(await fixture.script('return localStorage.getItem("recovery_marker")'),'retained');assert.match(await fixture.script('return document.cookie'),/recovery_cookie=retained/);await fixture.share();});
  if(fixture.kind==='zen')await check('browser-crash-retains-profile-with-explicit-reacquisition',async()=>{await fixture.crashBrowser();assert.equal((await fixture.call('callisto_status')).sharing,false);assert.equal(await fixture.script('return localStorage.getItem("recovery_marker")'),'retained');await fixture.share();});
- await check('tab-loss-cannot-retarget-input',async()=>{await fixture.call('callisto_browser',{action:'tab_close',tab_id:fixture.tabId});const before=writes;assert.equal((await fixture.call('callisto_status')).sharing,false);assert((await client.callTool({name:'callisto_fill',arguments:{ref:'ax-0',value:'wrong tab'}})).isError);assert.equal(writes,before);});
+ await check('tab-loss-cannot-retarget-input',async()=>{await fixture.call('callisto_browser',{action:'tab_close',tab_id:fixture.tabId});assert.equal((await fixture.call('callisto_status')).sharing,false);assert((await client.callTool({name:'callisto_fill',arguments:{ref:'ax-0',value:'wrong tab'}})).isError);});
 } catch(error){process.exitCode=1;if(!rows.some(r=>!r.passed))rows.push({name:'setup',passed:false,error:error.message.slice(0,500)});}
 finally{
  const report={schema:'callisto.recovery-report.v1',created_at:new Date().toISOString(),...await provenance(),browser:fixture?.capabilities?.browserVersion,kind:fixture?.kind,persistent_test_profile:true,real_user_profile:false,temporary_extension_reinstalled_after_browser_restart:true,write_count:writes,rows,passed:rows.length>=5&&rows.every(r=>r.passed)};

@@ -40,8 +40,6 @@ export PATH="${CHROMIUM_SRC}/buildtools/linux64:${CHROMIUM_ROOT}/depot_tools:${H
 source "$VENV/bin/activate"
 
 export BROWSEROS_NINJA_JOBS="$JOBS"
-# Extra belt-and-suspenders for raw autoninja if used
-export NINJA_CORE_LIMIT="$JOBS"
 
 OUT="$CHROMIUM_SRC/out/Default_browseros_x64"
 LOCK_DIR="$CHROMIUM_ROOT/.browseros-build-locks"
@@ -56,12 +54,8 @@ clear_stale_lock() {
   rm -f "$LOCK_DIR"/src-*.lock 2>/dev/null || true
 }
 
-# Drop page cache pressure a bit between retries (best-effort, no sudo)
-sync 2>/dev/null || true
-
 _mem_av=$(awk '/MemAvailable/ {printf "%dG", $2/1024/1024}' /proc/meminfo 2>/dev/null || echo "?")
 log "=== resilient compile start jobs=$JOBS mem_available=${_mem_av} ==="
-unset _mem_av
 log "CHROMIUM_SRC=$CHROMIUM_SRC LOG=$LOG"
 
 attempt=0
@@ -70,13 +64,12 @@ while (( attempt < MAX_RETRIES )); do
 
   if chrome_ready; then
     log "chrome already present at $OUT/chrome — running package only if needed"
-    break
+    exit 0
   fi
 
   clear_stale_lock
   log "=== attempt $attempt/$MAX_RETRIES BROWSEROS_NINJA_JOBS=$JOBS ==="
 
-  set +e
   (
     cd "$ROOT"
     browseros build \
@@ -91,7 +84,6 @@ while (( attempt < MAX_RETRIES )); do
       --from compile
   ) >>"$LOG" 2>&1
   code=$?
-  set -e
 
   log "attempt $attempt exit=$code"
 
@@ -102,11 +94,9 @@ while (( attempt < MAX_RETRIES )); do
 
   # Detect OOM-style death: ninja gone, incomplete chrome
   if journalctl -k --since "10 min ago" --no-pager 2>/dev/null | grep -qi 'Out of memory'; then
-    # Halve jobs down to 1 on OOM
     if (( JOBS > 1 )); then
-      JOBS=$(( JOBS > 2 ? JOBS - 1 : 1 ))
+      JOBS=$(( JOBS - 1 ))
       export BROWSEROS_NINJA_JOBS="$JOBS"
-      export NINJA_CORE_LIMIT="$JOBS"
       log "OOM observed — reducing jobs to $JOBS"
     fi
   fi
@@ -114,11 +104,6 @@ while (( attempt < MAX_RETRIES )); do
   log "retrying in ${SLEEP_BETWEEN}s (partial ninja state is kept)"
   sleep "$SLEEP_BETWEEN"
 done
-
-if chrome_ready; then
-  log "success: $OUT/chrome"
-  exit 0
-fi
 
 log "FAILED after $attempt attempts — see $LOG"
 exit 1

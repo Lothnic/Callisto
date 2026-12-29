@@ -4,7 +4,7 @@
  function notice(text,error=false){byId('notice').textContent=text;byId('notice').dataset.error=String(error);}
  function render(){
   if(!state)return;
-  const count=state.shared_tabs||0,tasks=state.background_tasks||[];
+  const count=state.shared_tabs,tasks=state.background_tasks;
   byId('connection-title').textContent=state.connected&&state.full_access?'Full browser control active':state.connected&&tasks.length?(tasks.every(t=>t.paused)?'Background work paused':'Background control active'):state.connected?(count===1?'One tab shared':count?`${count} tabs shared`:'Connected · no tab shared'):state.reconnecting?'Reconnecting to runtime':'Runtime not connected';
   byId('connection-copy').textContent=state.connected&&state.full_access?'Agents can activate, create and control website tabs without asking you to share each one. They may change browser focus. Stop releases pages and turns this mode off.':state.connected&&tasks.length?'Task control stays with its agent window. View pauses it first. Sharing or preparing another tab releases current shares.':state.connected?(count?'Sharing or preparing this tab replaces current shares. Foreground shares must stay active in their window.':document.body.dataset.surface==='popup'?'Share this tab, or enable full browser control below.':'Share a page from its context menu, or enable full browser control below.'):state.paired?'Start the Callisto MCP server. Saved pairing will reconnect; tab access and full browser mode are not restored automatically.':'Start Callisto in your agent, then enter its pairing code below.';
   byId('pair-form').hidden=!!state.paired;
@@ -17,7 +17,7 @@
   byId('full-mode').textContent=state.full_access?'Disable full browser control':'Enable full browser control';
   byId('full-mode').setAttribute('aria-pressed',String(!!state.full_access));
   byId('full-mode-state').textContent=state.full_access?'On · until Stop or connection loss':'Off · share tabs individually';
-  for(const key of ['navigation','browser','network','containers'])byId(key+'-state').textContent=state.permissions?.[key]?'Enabled':'Not granted';
+  for(const key of ['navigation','browser','network','containers'])byId(key+'-state').textContent=state.permissions[key]?'Enabled':'Not granted';
  }
  function renderTasks(tasks){
   const signature=JSON.stringify(tasks);if(signature===taskRevision)return;taskRevision=signature;
@@ -63,5 +63,5 @@
  permission('full',{origins:['<all_urls>'],permissions:['tabs','cookies','bookmarks','history','downloads','sessions']},'Browser access enabled.');
  permission('network',{origins:['<all_urls>'],permissions:['webRequest','webRequestBlocking']},'Network access enabled. The agent must start a capture with explicit origins.');
  permission('containers',{permissions:['cookies']},()=>browser.runtime.sendMessage({type:'enable-containers'}));
- window.addEventListener('focus',refresh);const timer=setInterval(()=>{if(!document.hidden)void refresh();},1500);window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});void refresh();
+ window.addEventListener('focus',refresh);setInterval(()=>{if(!document.hidden)void refresh();},1500);void refresh();
 })();

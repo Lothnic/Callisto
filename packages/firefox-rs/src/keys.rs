@@ -6,20 +6,6 @@
 use anyhow::{bail, Result};
 
 pub const ENTER: &str = "\u{E007}";
-pub const TAB: &str = "\u{E004}";
-pub const ESCAPE: &str = "\u{E00C}";
-pub const BACKSPACE: &str = "\u{E003}";
-pub const DELETE: &str = "\u{E017}";
-pub const ARROW_LEFT: &str = "\u{E012}";
-pub const ARROW_UP: &str = "\u{E013}";
-pub const ARROW_RIGHT: &str = "\u{E014}";
-pub const ARROW_DOWN: &str = "\u{E015}";
-pub const HOME: &str = "\u{E011}";
-pub const END: &str = "\u{E010}";
-pub const PAGE_UP: &str = "\u{E00E}";
-pub const PAGE_DOWN: &str = "\u{E00F}";
-pub const INSERT: &str = "\u{E016}";
-pub const SPACE: &str = "\u{E00D}";
 pub const SHIFT: &str = "\u{E008}";
 pub const CONTROL: &str = "\u{E009}";
 pub const ALT: &str = "\u{E00A}";
@@ -29,20 +15,20 @@ pub const META: &str = "\u{E03D}";
 pub fn named(name: &str) -> Option<&'static str> {
     Some(match name {
         "Enter" => ENTER,
-        "Tab" => TAB,
-        "Escape" => ESCAPE,
-        "Backspace" => BACKSPACE,
-        "Delete" => DELETE,
-        "ArrowLeft" => ARROW_LEFT,
-        "ArrowUp" => ARROW_UP,
-        "ArrowRight" => ARROW_RIGHT,
-        "ArrowDown" => ARROW_DOWN,
-        "Home" => HOME,
-        "End" => END,
-        "PageUp" => PAGE_UP,
-        "PageDown" => PAGE_DOWN,
-        "Insert" => INSERT,
-        "Space" => SPACE,
+        "Tab" => "\u{E004}",
+        "Escape" => "\u{E00C}",
+        "Backspace" => "\u{E003}",
+        "Delete" => "\u{E017}",
+        "ArrowLeft" => "\u{E012}",
+        "ArrowUp" => "\u{E013}",
+        "ArrowRight" => "\u{E014}",
+        "ArrowDown" => "\u{E015}",
+        "Home" => "\u{E011}",
+        "End" => "\u{E010}",
+        "PageUp" => "\u{E00E}",
+        "PageDown" => "\u{E00F}",
+        "Insert" => "\u{E016}",
+        "Space" => "\u{E00D}",
         "Shift" => SHIFT,
         "Control" => CONTROL,
         "Alt" => ALT,
@@ -77,9 +63,7 @@ fn alias(part: &str) -> &str {
 /// value. Printable single-character keys pass through unchanged.
 pub fn parse_chord(key: &str) -> Result<(Vec<&'static str>, String)> {
     let parts: Vec<&str> = key.split('+').map(alias).collect();
-    let Some((main, modifiers)) = parts.split_last() else {
-        bail!("press: invalid key {key}");
-    };
+    let (main, modifiers) = parts.split_last().unwrap();
     let mut modifier_values = Vec::new();
     for part in modifiers {
         let value = match *part {

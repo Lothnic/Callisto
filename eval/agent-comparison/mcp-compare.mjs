@@ -6,9 +6,8 @@ import {performance} from 'node:perf_hooks'
 import {writeFile} from 'node:fs/promises'
 
 const done = new Map()
-const escape = x => String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const web=createServer((req,res)=>{
-  const u=new URL(req.url,'http://localhost'), key=u.searchParams.get('key')||'', safe=escape(key)
+  const u=new URL(req.url,'http://localhost'), key=u.searchParams.get('key')||''
   if(u.pathname==='/mark'){done.set(key,u.searchParams.get('value')||'yes');res.writeHead(204);return res.end()}
   res.setHeader('content-type','text/html; charset=utf-8')
   const mark=`fetch('/mark?key=${encodeURIComponent(key)}')`
@@ -21,7 +20,7 @@ const web=createServer((req,res)=>{
   else if(u.pathname==='/link')body=`<h1>Link fixture</h1><a href="/destination?key=${encodeURIComponent(key)}">Next page</a>`
   else if(u.pathname==='/destination'){done.set(key,'yes');body='<h1>Destination reached</h1>'}
   else body='<h1>Snapshot fixture</h1><button>Visible action</button><p>Fixture text</p>'
-  res.end(`<!doctype html><title>${safe}</title><body>${body}</body>`)
+  res.end(`<!doctype html><title>${key}</title><body>${body}</body>`)
 })
 await new Promise(r=>web.listen(0,'127.0.0.1',r))
 const origin=`http://127.0.0.1:${web.address().port}`

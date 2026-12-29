@@ -115,8 +115,6 @@ def check_requirements(index: dict, requirements: dict) -> dict:
         if artifact["format"] == "har-1.2":
             entries.extend(json.loads((source / artifact["path"]).read_text())["log"]["entries"])
     def json_field(entry, side, pointer):
-        if not isinstance(pointer, str) or not pointer.startswith("/") or len(pointer) > 500:
-            raise ValueError("Required fields use bounded JSON pointers")
         try:
             obj = entry[side]["postData" if side == "request" else "content"]
             value = json.loads(obj["text"])
@@ -191,7 +189,7 @@ def export_evidence(*, source: Path, destination: Path, benchmark: str, task_id:
             raise ValueError("WebVoyager export requires captured PNGs, instruction and final answer")
         if "]" in answer or "\n" in answer or "Please interact with" in instruction:
             raise ValueError("Answer/instruction cannot be translated losslessly through the pinned WebVoyager regex")
-    elif benchmark == "webarena-verified":
+    else:
         if not har or not response:
             raise ValueError("Verified export requires a captured HAR and typed response JSON")
         # The pinned official schema, not a guessed conversion from free text.
@@ -202,8 +200,6 @@ def export_evidence(*, source: Path, destination: Path, benchmark: str, task_id:
         response = FinalAgentResponse.model_validate(response).model_dump(mode="json")
         from webarena_verified.types.tracing import NetworkTrace
         NetworkTrace.from_har(source / har["path"])
-    else:
-        raise ValueError("Original WebArena requires its live environment/evaluator, not this export")
     output = destination / task_id
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     try:

@@ -68,7 +68,7 @@ try:
             time.sleep(.1)
     else:
         raise RuntimeError("BiDi endpoint did not open")
-    env = dict(os.environ, CALLISTO_MCP_BROWSER="connected", CALLISTO_BIDI_PORT=str(port), CALLISTO_TAB="0", CALLISTO_BROWSER=kind)
+    env = dict(os.environ, CALLISTO_MCP_BROWSER="connected", CALLISTO_BIDI_PORT=str(port), CALLISTO_TAB="0")
     client = subprocess.Popen([str(ROOT / "target/debug/callisto-firefox-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
 
     def tool(name, args=None):

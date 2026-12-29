@@ -4,7 +4,6 @@
 // listeners are installed only after the user grants optional network access.
 function createNetworkInspector(api) {
   const captures = new Map();
-  let installed = false;
   let registrations = [];
   const secret = /authorization|cookie|password|passwd|secret|token|api[-_]?key|session|csrf|credential/i;
   const safeHeaders = new Set(['accept','content-type','content-length','cache-control','etag','last-modified']);
@@ -130,7 +129,7 @@ function createNetworkInspector(api) {
     complete(details);
   }
   function install() {
-    if(installed)return;
+    if(registrations.length)return;
     const registered=[];
     try {
       for(const [event,listener,extra] of [
@@ -139,7 +138,6 @@ function createNetworkInspector(api) {
         [api.webRequest.onHeadersReceived,responseHeaders,['responseHeaders']],
         [api.webRequest.onBeforeRedirect,redirected,['responseHeaders']],[api.webRequest.onCompleted,complete,[]],[api.webRequest.onErrorOccurred,complete,[]],
       ]){if(extra.length)event.addListener(listener,{urls:['<all_urls>']},extra);else event.addListener(listener,{urls:['<all_urls>']});registered.push([event,listener]);}
-      installed=true;
       registrations=registered;
     } catch(error){for(const [event,listener] of registered)event.removeListener(listener);throw error;}
   }
@@ -157,11 +155,10 @@ function createNetworkInspector(api) {
       if(!['GET','HEAD'].includes(method))throw new Error('API replay supports explicit GET/HEAD only.');
       if(typeof args.url!=='string' || args.url.length>2000 || !capture.origins.has(origin(args.url)))throw new Error('Replay URL must stay inside capture origins.');
       if(args.body!==undefined || args.headers!==undefined)throw new Error('Replay does not accept bodies or credential/header overrides.');
-      return {url:args.url,method,origins:[...capture.origins],timeout_ms:5000};
+      return {url:args.url,method,origins:[...capture.origins]};
     },
     analyze(owner,args) {
       const capture=get(owner);
-      if(typeof analyzeCapturedAPI!=='function')throw new Error('Reload the extension to enable API analysis.');
       return analyzeCapturedAPI(capture.entries,args.action,args);
     },
     replayResult(owner,result){get(owner);return redact(result);},
@@ -216,6 +213,6 @@ function createNetworkInspector(api) {
     },
     stop(owner){const capture=get(owner);deactivate(capture);return {active:false,count:capture.entries.length};},
     release(owner){deactivate(captures.get(owner));captures.delete(owner);},
-    revoke(){for(const capture of captures.values())deactivate(capture);captures.clear();for(const [event,listener] of registrations)event.removeListener(listener);registrations=[];installed=false;},
+    revoke(){for(const capture of captures.values())deactivate(capture);captures.clear();for(const [event,listener] of registrations)event.removeListener(listener);registrations=[];},
   };
 }

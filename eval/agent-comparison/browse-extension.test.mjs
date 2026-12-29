@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,stat} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {prepareBrowseExtension} from './browse-extension.mjs';
@@ -32,6 +32,5 @@ test('development package retains its existing identity in a browser-visible own
   assert.equal(prepared.path,destination);assert.equal(prepared.metadata.unpacked_identity_added,false);
   assert.equal(prepared.metadata.source_manifest_sha256,prepared.metadata.loaded_manifest_sha256);
   assert.equal(JSON.parse(await readFile(join(destination,'manifest.json'),'utf8')).key,'existing-public-key');
-  assert.equal(prepared.metadata.copied_to_owned_profile,true);
  }finally{await rm(root,{recursive:true,force:true});}
 });

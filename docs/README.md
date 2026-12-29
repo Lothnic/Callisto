@@ -1,8 +1,7 @@
 # Callisto documentation
 
 Callisto connects an existing agent to browser tools over a local MCP server.
-Your agent supplies the model. The latest extension version is **0.3.1**,
-submitted for Mozilla approval; the public listing updates after approval.
+Your agent supplies the model.
 For an existing Firefox or Zen profile, install
 both the add-on and the local bridge:
 
@@ -25,8 +24,8 @@ both the add-on and the local bridge:
 
 ## Browser control
 
-- [Compact tools](compact-tools.md): one default tool, on-demand contracts and
-  named-tool compatibility.
+- [Compact tools](compact-tools.md): the tool interface for each build and host,
+  and on-demand contracts.
 
 - [Full browser control](full-browser-control.md): tabs, windows, permissions
   and Stop sharing.

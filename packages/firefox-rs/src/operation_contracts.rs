@@ -1,5 +1,5 @@
 //! One registry defines native tools, compact help and composed-step validation.
-use anyhow::{bail, Result};
+use anyhow::Result;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -23,8 +23,7 @@ pub fn catalog() -> Value {
         .unwrap()
         .iter()
         .map(|op| {
-            let original = contract(op.as_str().unwrap()).unwrap();
-            let mut shape = original.clone();
+            let mut shape = contract(op.as_str().unwrap()).unwrap().clone();
             let fields = shape["properties"].as_object_mut().unwrap();
             // Field types appear once on the step object; variants retain action-
             // specific required fields, allowed fields and locator alternatives.
@@ -203,10 +202,7 @@ fn alias_value(op: &str, input: &mut Value, path: &str) -> Result<()> {
                     "conflicting value and legacy text; use value",
                 ));
             }
-            input
-                .as_object_mut()
-                .ok_or_else(|| invalid(path, "expected an object"))?
-                .remove("text");
+            input.as_object_mut().unwrap().remove("text");
             input["value"] = text;
         }
     }
@@ -299,10 +295,8 @@ fn validate(schema: &Value, value: &Value, path: &str) -> Result<()> {
     }
     if let Some(items) = value.as_array() {
         bounds(schema, items.len() as f64, path, "minItems", "maxItems")?;
-        if schema.get("items").is_some() {
-            for (i, item) in items.iter().enumerate() {
-                validate(&schema["items"], item, &format!("{path}[{i}]"))?;
-            }
+        for (i, item) in items.iter().enumerate() {
+            validate(&schema["items"], item, &format!("{path}[{i}]"))?;
         }
     }
     if let Some(text) = value.as_str() {
@@ -313,16 +307,12 @@ fn validate(schema: &Value, value: &Value, path: &str) -> Result<()> {
             "minLength",
             "maxLength",
         )?;
-        if let Some(pattern) = schema["pattern"].as_str() {
-            if pattern != "^ax-[0-9]+$" {
-                bail!("Unsupported registry pattern {pattern}");
-            }
-            if !text
+        if schema["pattern"].is_string()
+            && !text
                 .strip_prefix("ax-")
                 .is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
-            {
-                return Err(invalid(path, "expected a snapshot ref such as ax-123"));
-            }
+        {
+            return Err(invalid(path, "expected a snapshot ref such as ax-123"));
         }
     }
     if let Some(number) = value.as_f64() {
@@ -479,6 +469,7 @@ mod tests {
                             walk(s)
                         }
                     }
+                    "pattern" => assert_eq!(value, "^ax-[0-9]+$"),
                     _ => {}
                 }
             }

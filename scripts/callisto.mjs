@@ -39,5 +39,5 @@ if (!existsSync(target)) {
 const child = spawn(firefox ? target : process.execPath, firefox ? [] : [target], {stdio:'inherit',env:bidi?{...process.env,CALLISTO_BROWSER:backend.split('-')[0],CALLISTO_MCP_BROWSER:process.env.CALLISTO_MCP_BROWSER||'connected'}:process.env});
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>child.kill(signal));
 child.on('error',error=>{console.error(error.message);process.exitCode=1;});
-child.on('exit',(code,signal)=>{process.exitCode=code ?? (signal ? 1 : 0);});
+child.on('exit',code=>{process.exitCode=code??1;});
 }

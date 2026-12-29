@@ -1,7 +1,7 @@
 // Dedicated persistent test profile. Never attaches to a person's browser.
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtemp,mkdir,writeFile,readFile,copyFile,chmod,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {createServer} from 'node:net';
@@ -19,7 +19,7 @@ export class ZenFixture {
   this.url=url;
   const base=this.kind==='zen'?join(homedir(),'.var/app/app.zen_browser.zen/cache'):join(homedir(),'snap/firefox/common');
   await mkdir(base,{recursive:true,mode:0o700});
-  this.directory=await mkdtemp(join(base,'callisto-persistent-'));await chmod(this.directory,0o700);
+  this.directory=await mkdtemp(join(base,'callisto-persistent-'));
   this.profile=join(this.directory,'profile');await exec('mkdir',['-p',this.profile]);
   this.driverURL='http://127.0.0.1:'+await freePort();const bidiPort=await freePort();
   this.driver=spawn('xvfb-run',['-a',process.env.GECKODRIVER_BINARY||'/snap/firefox/current/usr/lib/firefox/geckodriver','--host','127.0.0.1','--port',new URL(this.driverURL).port,'--websocket-port',String(bidiPort),'--profile-root',this.directory,...(this.allowSystemAccess?['--allow-system-access']:[])],{stdio:'ignore',detached:true,env:{...process.env,MOZ_ENABLE_WAYLAND:'0',GDK_BACKEND:'x11',WAYLAND_DISPLAY:''}});
@@ -74,7 +74,7 @@ with zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED) as z:
   const original=await this.request(`/session/${this.session}/window`);
   let control;
   try{
-   const extensionURL=this.lastDiagnostics?.extensionURL||(await this.call('callisto_browser',{action:'tabs_list'})).fixture_diagnostics.extensionURL;
+   const extensionURL=this.lastDiagnostics.extensionURL;
    if(!extensionURL?.startsWith('moz-extension://'))throw Error('Owned fixture extension URL missing');
    control=await this.request(`/session/${this.session}/window/new`,{type:'tab'});
    await this.request(`/session/${this.session}/window`,{handle:control.handle});
@@ -117,7 +117,6 @@ with zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED) as z:
   await this.openBrowser();await this.installExtension(false);
  }
  async crashBrowser(){
-  if(this.kind!=='zen')throw Error('Crash injection currently targets the isolated Zen Flatpak');
   const owned=await this.ownedInstance();if(!owned)throw Error('Refusing crash injection: cannot prove profile ownership');
   await this.terminateOwned(owned,'-KILL');
   await this.request(`/session/${this.session}`,undefined,'DELETE').catch(()=>{});this.session=null;

@@ -35,7 +35,7 @@ function targetLabel(query: LocatorQuery): string {
  * Playwright-shaped locator over Callisto's snapshot refs.
  *
  * This is intentionally not a selector engine: role/text/label locators resolve
- * against the latest ref registry populated by `page.accessibility.snapshot()`.
+ * against the ref registry, which every action refreshes first.
  */
 export class Locator {
   #mini: Mini

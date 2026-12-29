@@ -25,7 +25,6 @@ export async function installRelease(options){
   finally{await lock.close();await rm(join(prefix,'update.lock'),{force:true});}
 }
 async function installUnlocked({prefix,version,autoUpdate=false,fetcher=fetch,platform=process.platform,arch=process.arch}){
-  prefix=resolve(prefix);
   const supported={'linux:x64':'linux-x64','darwin:arm64':'macos-arm64'};
   const target=supported[platform+':'+arch];if(!target)throw Error('Packaged install currently supports Linux x64 and macOS ARM64 only');
   if(version&&!tagPattern.test(version))throw Error('Use a release tag such as v0.2.0 or v0.2.0-alpha.1');
@@ -74,19 +73,18 @@ export async function installLocalRelease({prefix,directory,version,autoUpdate=f
   if(manifest.platform!==target)throw Error('Local alpha does not match this platform');
   const names=['callisto-mini.tar.gz',`callisto-bridge-${target}.tar.gz`];
   if(!names.every(name=>manifest.assets?.some(a=>a.name===name)))throw Error('Local alpha runtime assets missing');
-  const allowed=new Set(names.flatMap(name=>[name,name+'.sha256']));
-  const metadata={tag_name:manifest.version,draft:false,prerelease:true,assets:[...allowed].map(name=>({name}))};
+  const metadata={tag_name:manifest.version,draft:false,prerelease:true,assets:names.flatMap(name=>[{name},{name:name+'.sha256'}])};
   const fetcher=async url=>{
     if(url.startsWith('https://api.github.com/'))return new Response(JSON.stringify(metadata));
-    const name=new URL(url).pathname.split('/').at(-1);if(!allowed.has(name))throw Error('Unexpected local release asset');
-    const path=join(directory,name),info=await lstat(path);if(!info.isFile()||info.isSymbolicLink())throw Error('Local release assets must be regular files');
+    const name=new URL(url).pathname.split('/').at(-1);
+    const path=join(directory,name),info=await lstat(path);if(!info.isFile())throw Error('Local release assets must be regular files');
     const data=await readFile(path);
-    if(!name.endsWith('.sha256')){const asset=manifest.assets.find(a=>a.name===name);if(asset.bytes!==data.length||asset.sha256!==createHash('sha256').update(data).digest('hex'))throw Error(`Local manifest checksum mismatch: ${name}`);}
+    if(!name.endsWith('.sha256')){const asset=manifest.assets.find(a=>a.name===name);if(asset.sha256!==createHash('sha256').update(data).digest('hex'))throw Error(`Local manifest checksum mismatch: ${name}`);}
     return new Response(data);
   };
   return installRelease({prefix,version:manifest.version,autoUpdate,fetcher});
 }
-export async function maybeUpdate(prefix){
+async function maybeUpdate(prefix){
   const settings=await readJSON(join(prefix,'settings.json'));
   if(process.env.CALLISTO_AUTO_UPDATE==='0'||!(process.env.CALLISTO_AUTO_UPDATE==='1'||settings?.autoUpdate)||Date.now()-(settings?.checkedAt||0)<86400000)return;
   // Record a bounded daily attempt, including failures. Never print on MCP stdout.
@@ -98,7 +96,5 @@ export async function maybeUpdate(prefix){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const args=process.argv.slice(2);let version,directory,prefix=join(homedir(),'.local/share/callisto-runtime'),autoUpdate=false,check=false;
   while(args.length){const key=args.shift();const value=()=>{if(!args[0]||args[0].startsWith('--'))throw Error('Missing value for '+key);return args.shift();};if(key==='--version')version=value();else if(key==='--from-dir')directory=value();else if(key==='--prefix')prefix=value();else if(key==='--auto-update')autoUpdate=true;else if(key==='--check')check=true;else throw Error('Usage: install-release.mjs [--version vX.Y.Z] [--from-dir alpha-directory] [--prefix path] [--auto-update]');}
-  if(!prefix)throw Error('Install prefix required');
-  if(check&&directory)throw Error('--check cannot be combined with --from-dir');
   if(check)await maybeUpdate(prefix);else console.log(JSON.stringify(await (directory?installLocalRelease({prefix,directory,version,autoUpdate}):installRelease({prefix,version,autoUpdate})),null,2));
 }

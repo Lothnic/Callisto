@@ -12,7 +12,6 @@ function fakeSession(mainFails: boolean): Session {
         if (frameId === 'child' || mainFails) throw new Error('frame detached')
         return { nodes: [{nodeId:'1',role:{value:'RootWebArea'},name:{value:'Fixture'},childIds:[]}] }
       } },
-      DOM: { getFrameOwner: async () => ({backendNodeId:1}) },
       Runtime: { evaluate: async () => ({result:{value:JSON.stringify({url:'https://example.test/',title:'Fixture'})}}) },
     } as unknown as Session['cdp'],
     viewport: {width:800,height:600}, headless:true,

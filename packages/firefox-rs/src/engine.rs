@@ -18,8 +18,8 @@ use crate::diff::format_diff;
 use crate::format::format_tree;
 use crate::keys;
 use crate::prune::prune_forest;
-use crate::refs::{RefInfo, RefRegistry};
-use crate::snapshot::{self, Snapshot, ACTIONABLE_JS, SNAPSHOT_JS};
+use crate::refs::RefRegistry;
+use crate::snapshot::{RawSnapshot, Snapshot, ACTIONABLE_JS, SNAPSHOT_JS};
 
 const MAX_SIGNALS: usize = 20;
 const MAX_NETWORK: usize = 100;
@@ -107,13 +107,16 @@ pub struct Engine {
 impl Engine {
     pub async fn launch(options: LaunchOptions) -> Result<Self> {
         let viewport = options.viewport;
-        let browser = crate::browser::launch(options).await?;
+        Ok(Self::new(crate::browser::launch(options).await?, viewport))
+    }
+
+    fn new(browser: Browser, viewport: (u32, u32)) -> Self {
         let events = Arc::new(Mutex::new(EventBuffer {
             current_context: browser.context.clone(),
             ..Default::default()
         }));
         let signal_task = spawn_signal_listener(browser.bidi.clone(), events.clone());
-        Ok(Self {
+        Self {
             browser,
             refs: RefRegistry::new(),
             last_snapshot: None,
@@ -121,26 +124,12 @@ impl Engine {
             viewport,
             events,
             signal_task: Some(signal_task),
-        })
+        }
     }
 
     /// Take over an already-running browser and its existing tabs.
     pub async fn attach(options: AttachOptions) -> Result<Self> {
-        let browser = crate::browser::attach(options).await?;
-        let events = Arc::new(Mutex::new(EventBuffer {
-            current_context: browser.context.clone(),
-            ..Default::default()
-        }));
-        let signal_task = spawn_signal_listener(browser.bidi.clone(), events.clone());
-        Ok(Self {
-            browser,
-            refs: RefRegistry::new(),
-            last_snapshot: None,
-            revision: 0,
-            viewport: (1440, 900),
-            events,
-            signal_task: Some(signal_task),
-        })
+        Ok(Self::new(crate::browser::attach(options).await?, (1440, 900)))
     }
 
     pub fn browser(&self) -> &Browser {
@@ -192,54 +181,17 @@ impl Engine {
 
     // --- navigation -------------------------------------------------------
 
-    pub async fn goto(&mut self, url: &str, wait_until: &str, timeout_ms: u64) -> Result<()> {
-        let wait = match wait_until {
-            "domcontentloaded" => "interactive",
-            "load" => "complete",
-            other => other,
-        };
+    pub async fn goto(&mut self, url: &str) -> Result<()> {
         let params = json!({
             "context": self.browser.context,
             "url": url,
-            "wait": wait,
+            "wait": "interactive",
         });
         let call = self.browser.bidi.call("browsingContext.navigate", params);
-        let outcome=tokio::time::timeout(Duration::from_millis(timeout_ms), call).await;
+        let outcome=tokio::time::timeout(Duration::from_secs(20), call).await;
         // Even a timed-out navigation may have changed the document.
         self.reset_page_state();
-        outcome.map_err(|_| anyhow!("goto: timed out after {timeout_ms}ms"))?.context("goto failed")?;
-        Ok(())
-    }
-
-    pub async fn back(&mut self) -> Result<()> {
-        self.history_go(-1).await
-    }
-
-    pub async fn forward(&mut self) -> Result<()> {
-        self.history_go(1).await
-    }
-
-    async fn history_go(&mut self, delta: i64) -> Result<()> {
-        let params = json!({ "context": self.browser.context, "delta": delta });
-        let result = self
-            .browser
-            .bidi
-            .call("browsingContext.traverseHistory", params)
-            .await;
-        self.reset_page_state();
-        result?;
-        Ok(())
-    }
-
-    pub async fn reload(&mut self) -> Result<()> {
-        let params = json!({ "context": self.browser.context, "wait": "complete" });
-        let result = self
-            .browser
-            .bidi
-            .call("browsingContext.reload", params)
-            .await;
-        self.reset_page_state();
-        result?;
+        outcome.map_err(|_| anyhow!("goto: timed out after 20000ms"))?.context("goto failed")?;
         Ok(())
     }
 
@@ -250,7 +202,8 @@ impl Engine {
         let text = value
             .as_str()
             .ok_or_else(|| anyhow!("snapshot: page returned an unexpected value"))?;
-        let raw = snapshot::parse(text)?;
+        let raw: RawSnapshot = serde_json::from_str(text)
+            .map_err(|error| anyhow!("could not parse page snapshot: {error}"))?;
         let mut forest = prune_forest(&raw.nodes);
         self.refs.annotate(&mut forest);
         let text = format_tree(&forest);
@@ -284,20 +237,11 @@ impl Engine {
         Ok(())
     }
 
-    pub fn find_ref(
-        &self,
-        role: Option<&str>,
-        name: Option<&str>,
-        exact: bool,
-    ) -> Result<Option<&RefInfo>> {
-        self.refs.find(role, name, exact)
-    }
-
     pub async fn resolve_role(&mut self, role: &str, name: &str, exact: bool) -> Result<String> {
         let deadline = Instant::now() + Duration::from_millis(2000);
         loop {
             self.refresh_locators().await?;
-            if let Some(info) = self.find_ref(Some(role), Some(name), exact)? {
+            if let Some(info) = self.refs.find(Some(role), Some(name), exact)? {
                 return Ok(info.ref_.clone());
             }
             if Instant::now() >= deadline {
@@ -333,10 +277,6 @@ impl Engine {
         Ok(remote_to_json(result.get("result").unwrap_or(&Value::Null)))
     }
 
-    pub async fn evaluate(&self, expression: &str) -> Result<Value> {
-        self.evaluate_raw(expression).await
-    }
-
     /// Evaluate in a specific tab, used to describe tabs without switching.
     pub async fn evaluate_in_context(&self, context: &str, expression: &str) -> Result<Value> {
         let params = json!({
@@ -350,20 +290,6 @@ impl Engine {
             bail!("evaluation in {context} failed");
         }
         Ok(remote_to_json(result.get("result").unwrap_or(&Value::Null)))
-    }
-
-    pub async fn wait_for(&self, predicate: &str, timeout_ms: u64, poll_ms: u64) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        loop {
-            let value = self.evaluate_raw(predicate).await?;
-            if truthy(&value) {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                bail!("waitFor: timed out after {timeout_ms}ms");
-            }
-            tokio::time::sleep(Duration::from_millis(poll_ms.max(1))).await;
-        }
     }
 
     // --- actionability ----------------------------------------------------
@@ -386,7 +312,6 @@ impl Engine {
         let info = self
             .refs
             .get(ref_)
-            .or_else(|| self.refs.remap(ref_))
             .ok_or_else(|| anyhow!("ref \"{ref_}\" unknown — call snapshot() first."))?;
         let node_id = info.node_id;
 
@@ -629,32 +554,14 @@ impl Engine {
         .await
     }
 
-    pub async fn type_text(&self, text: &str, delay_ms: Option<u64>) -> Result<()> {
+    pub async fn type_text(&self, text: &str) -> Result<()> {
         let values = keys::text_keys(text);
-        match delay_ms {
-            Some(delay) if delay > 0 => {
-                for value in values {
-                    self.key_actions(json!([
-                        { "type": "keyDown", "value": value },
-                        { "type": "keyUp", "value": value },
-                    ]))
-                    .await?;
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
-                }
-                Ok(())
-            }
-            _ => {
-                let mut actions = Vec::with_capacity(values.len() * 2);
-                for value in values {
-                    actions.push(json!({ "type": "keyDown", "value": value }));
-                    actions.push(json!({ "type": "keyUp", "value": value }));
-                }
-                if actions.is_empty() {
-                    return Ok(());
-                }
-                self.key_actions(Value::Array(actions)).await
-            }
+        let mut actions = Vec::with_capacity(values.len() * 2);
+        for value in values {
+            actions.push(json!({ "type": "keyDown", "value": value }));
+            actions.push(json!({ "type": "keyUp", "value": value }));
         }
+        self.key_actions(Value::Array(actions)).await
     }
 
     pub async fn press(&mut self, key: &str) -> Result<()> {
@@ -697,41 +604,17 @@ impl Engine {
         if value.is_empty() {
             self.press("Backspace").await?;
         } else {
-            self.type_text(value, None).await?;
+            self.type_text(value).await?;
         }
         Ok(())
     }
 
-    pub async fn key_down(&self, key: &str) -> Result<()> {
-        let value = if key.chars().count() == 1 {
-            key.to_string()
-        } else {
-            keys::named(key)
-                .map(str::to_string)
-                .ok_or_else(|| anyhow!("unsupported key {key}"))?
-        };
-        self.key_actions(json!([{ "type": "keyDown", "value": value }]))
-            .await
-    }
-
-    pub async fn key_up(&self, key: &str) -> Result<()> {
-        let value = if key.chars().count() == 1 {
-            key.to_string()
-        } else {
-            keys::named(key)
-                .map(str::to_string)
-                .ok_or_else(|| anyhow!("unsupported key {key}"))?
-        };
-        self.key_actions(json!([{ "type": "keyUp", "value": value }]))
-            .await
-    }
-
     // --- screenshots ------------------------------------------------------
 
-    pub async fn screenshot(&self, full_page: bool) -> Result<String> {
+    pub async fn screenshot(&self) -> Result<String> {
         let params = json!({
             "context": self.browser.context,
-            "origin": if full_page { "document" } else { "viewport" },
+            "origin": "viewport",
             "format": { "type": "image/png" },
         });
         let result = self
@@ -822,7 +705,8 @@ impl Engine {
         }
         // Pick exactly one active tab. Zen reports several tabs as visible at
         // once (and an unfocused window reports none), so use focus first,
-        // then a unique visible tab, then the tab the agent is driving.
+        // then the tab the agent is driving if it is visible, then the first
+        // visible tab.
         let visible: Vec<usize> = tabs
             .iter()
             .enumerate()
@@ -835,7 +719,6 @@ impl Engine {
         let chosen = tabs
             .iter()
             .position(|tab| tab.focused)
-            .or_else(|| (visible.len() == 1).then(|| visible[0]))
             .or_else(|| {
                 current
                     .filter(|index| visible.contains(index))
@@ -888,7 +771,7 @@ impl Engine {
         false
     }
 
-    pub async fn new_tab(&mut self, url: Option<&str>) -> Result<String> {
+    pub async fn new_tab(&mut self, url: Option<&str>) -> Result<()> {
         let result = tokio::time::timeout(
             Duration::from_secs(5),
             self.browser
@@ -917,8 +800,7 @@ impl Engine {
             .await
             .map_err(|_| anyhow!("navigation to {url} timed out"))??;
         }
-        self.switch_tab(&context).await?;
-        Ok(context)
+        self.switch_tab(&context).await
     }
 
     /// Activate a tab (so the person sees it too) and make it the agent's target.
@@ -1001,16 +883,6 @@ impl Engine {
             .call("storage.deleteCookies", json!({}))
             .await?;
         Ok(())
-    }
-}
-
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(number) => number.as_f64().map(|n| n != 0.0).unwrap_or(false),
-        Value::String(value) => !value.is_empty(),
-        _ => true,
     }
 }
 

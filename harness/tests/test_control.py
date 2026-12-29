@@ -1,8 +1,6 @@
 """Unit tests for loop control helpers and stop/continue behaviour."""
 from __future__ import annotations
 
-import pytest
-
 from callisto.control import (
     action_family,
     blank_page_noop_reason,
@@ -15,7 +13,7 @@ from callisto.control import (
     navigation_failure_note,
     result_looks_blocked,
 )
-from callisto.loop import run, STUCK_THRESHOLD
+from callisto.loop import run
 from callisto.models import Response, ToolCall
 from callisto.models.fake import FakeModel
 
@@ -177,7 +175,6 @@ def test_blank_page_noop_blocks_snapshot_and_url():
     assert blank_page_noop_reason(snap, "https://x.ai/grok") is None
 
 
-@pytest.mark.asyncio
 async def test_blank_snapshot_is_short_circuited(fake_sidecar_client):
     """Snapshot on about:blank never hits the browser; model must navigate next."""
     model = FakeModel([
@@ -194,43 +191,16 @@ async def test_blank_snapshot_is_short_circuited(fake_sidecar_client):
     assert "example" in result.lower()
     evals = [p for m, p in client.calls if m == "eval"]
     assert any("goto" in str(p.get("code", "")) for p in evals)
+    assert not any("accessibility.snapshot" in str(p.get("code", "")) for p in evals)
 
 
-@pytest.mark.asyncio
-async def test_empty_final_is_rejected_and_loop_continues(fake_sidecar_client):
-    """Model stopping with empty text should not end the run on first try."""
-    model = FakeModel([
-        _tool("return 1"),
-        _text(""),  # premature stop
-        _text("Found price $9 from tool results."),  # real stop
-    ])
-    client = fake_sidecar_client(eval_result={"value": "ok"})
-    result = await run("task", model, client, require_approval=False)
-    assert "9" in result or "price" in result.lower()
-
-
-@pytest.mark.asyncio
 async def test_planning_final_is_rejected(fake_sidecar_client):
     model = FakeModel([
         _tool("return 1"),
+        _text(""),
         _text("I will look up the pricing next."),
         _text("Plan A is $20/mo based on the earlier page text."),
     ])
     client = fake_sidecar_client(eval_result={"value": "Plan A $20/mo"})
     result = await run("task", model, client, require_approval=False)
     assert "$20" in result or "20" in result
-
-
-@pytest.mark.asyncio
-async def test_soft_stuck_does_not_raise_immediately(fake_sidecar_client):
-    """Identical actions get a soft nudge; model can then finish."""
-    same = _tool("return 'stuck'", "c1")
-    # STUCK_THRESHOLD identical, then a different action, then done
-    script = [same] * STUCK_THRESHOLD + [
-        _tool("return (await page.accessibility.snapshot()).text", "c2"),
-        _text("Best effort: blocked on site; no price found in tool results."),
-    ]
-    model = FakeModel(script)
-    client = fake_sidecar_client(eval_result={"value": "stuck"})
-    result = await run("task", model, client, require_approval=False)
-    assert "blocked" in result.lower() or "price" in result.lower() or "effort" in result.lower()

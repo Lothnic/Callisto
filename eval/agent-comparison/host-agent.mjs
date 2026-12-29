@@ -2,7 +2,7 @@
 import {MCPClient} from './mcp-client.mjs';
 import {ZenFixture} from './zen-fixture.mjs';
 import {BrowseFixture} from './browse-fixture.mjs';
-import {createFixtureServer,tasks} from './matched-fixture.mjs';
+import {createFixtureServer,tasks,zenTools} from './matched-fixture.mjs';
 import {HostSession} from './host-session.mjs';
 import {runCodexHost} from './codex-host.mjs';
 import {provenance} from './provenance.mjs';
@@ -44,8 +44,7 @@ async function report(){await writeFile(join(root,'results.json'),JSON.stringify
 try{
  const login=await exec('codex',['login','status']);if(!(login.stdout+login.stderr).includes('Logged in'))throw Error('Codex host is not signed in');
  client=await new MCPClient(runtime,[],environment).initialize();zen=new ZenFixture(client);await zen.start(origin+'/form');browse=new BrowseFixture();await browse.start(origin);
- const names=['callisto_snapshot','callisto_run','callisto_extract','callisto_find','callisto_click','callisto_fill','callisto_press','callisto_submit','callisto_frames','callisto_frame','callisto_page'];
- catalogs={zen:(await client.request('tools/list')).tools.filter(t=>names.includes(t.name)),browse:(await browse.client.request('tools/list')).tools.filter(t=>t.name==='execute')};versions={codex:(await exec('codex',['--version'])).stdout.trim(),zen:zen.capabilities.browserVersion,browse_cli:(await exec('browse',['--version'])).stdout.trim(),chromium:browse.browser.browser().version()};
+ catalogs={zen:(await client.request('tools/list')).tools.filter(t=>zenTools.includes(t.name)),browse:(await browse.client.request('tools/list')).tools.filter(t=>t.name==='execute')};versions={codex:(await exec('codex',['--version'])).stdout.trim(),zen:zen.capabilities.browserVersion,browse_cli:(await exec('browse',['--version'])).stdout.trim(),chromium:browse.browser.browser().version()};
  runs:for(let iteration=0;iteration<repetitions;iteration++)for(const task of selectedTasks)for(const engine of iteration%2?['browse','zen']:['zen','browse']){
   if(rows.reduce((n,r)=>n+(r.usage?.input_tokens||0)+(r.usage?.output_tokens||0),0)>=1000000)throw Error('Reported host token budget reached before the next session');
   const row=await run(engine,task,iteration);rows.push(row);await report();console.error(engine,task.id,iteration,row.outcome,Math.round(row.elapsed_ms)+'ms',JSON.stringify(row.usage));

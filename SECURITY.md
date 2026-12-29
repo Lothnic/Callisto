@@ -48,8 +48,8 @@ catch obvious mistakes and give the human a chance to intervene.
 |-----|---------------|------------|
 | **The browser session** | Chrome has full network access and full filesystem access (within the user's account permissions). The sidecar is not sandboxed. | Use a dedicated browser profile or a VM |
 | **Pages visited by the agent** | A malicious page can attempt XSS, CSRF, exfiltration via normal HTTP. | Same as any browser user — be cautious about which sites the agent visits |
-| **Cookies and storage** | The agent inherits the user's full session state for any site it visits. | Use `--headless` with a fresh profile |
-| **repl-based destructive actions** | Clicking a "Delete Account" button via `repl("await page.locator('[callisto-ref=\"ax-42\"]').click()")` requires zero approval. Approval rules only match bash commands. | The human-in-the-loop CLI prompt is the actual safety boundary |
+| **Cookies and storage** | The agent can use any login made during the run. Each run starts with a temporary profile. | Sign in only to accounts the task needs |
+| **repl-based destructive actions** | A click on a snapshot ref asks for approval only if that ref's line in the latest snapshot has a word such as `delete`, `pay` or `checkout`. Clicks without a ref, and refs first seen in a diff snapshot, are not checked. | The human-in-the-loop CLI prompt is the actual safety boundary |
 | **Rephrased bash commands** | `curl https://x.com/api/v1/destroy` bypasses the `delete` regex. A sufficiently creative agent can phrase around any regex pattern. | Approval rules are defense-in-depth, not guarantees |
 | **Prompt injection** | A malicious page could inject instructions into the snapshot that influence the agent's behavior. | Research problem — no mitigation yet |
 | **macOS without sandbox-exec** | On macOS systems where `sandbox-exec` is unavailable, bash runs without OS-level isolation. | Use a VM or dedicated user account |
@@ -63,7 +63,8 @@ obvious patterns; a sufficiently motivated or adversarial agent can phrase
 around them.
 
 **The human-in-the-loop on the CLI is the actual safety boundary.** When the
-agent proposes a bash command, the user sees it and can approve or deny.
+agent proposes a bash command or a matched browser click, the user sees it and
+can approve or deny.
 Everything else is a best-effort layer on top of that.
 
 ---

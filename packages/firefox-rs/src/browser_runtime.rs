@@ -40,7 +40,7 @@ impl Controller {
         }
         Ok(())
     }
-    async fn observation(
+    fn observation(
         &self,
         transport: Arc<Transport>,
         binding: Arc<Binding>,
@@ -75,8 +75,7 @@ impl Controller {
                             && state.console
                             && event.params["source"]["context"] == binding.context
                         {
-                            let mut entry = json!({"level":event.params["level"],"type":event.params["type"],"timestamp":event.params["timestamp"],"text":event.params["text"].as_str().unwrap_or("").chars().take(4000).collect::<String>()});
-                            entry["context"] = json!(binding.context);
+                            let entry = json!({"level":event.params["level"],"type":event.params["type"],"timestamp":event.params["timestamp"],"text":event.params["text"].as_str().unwrap_or("").chars().take(4000).collect::<String>(),"context":binding.context});
                             if state.entries.len() == 200 {
                                 state.entries.pop_front();
                                 state.dropped += 1;
@@ -132,9 +131,7 @@ impl Controller {
                 .0
         };
         self.runtime_guard(bridge, client, &binding).await?;
-        let runtime = self
-            .observation(transport.clone(), binding.clone(), client)
-            .await;
+        let runtime = self.observation(transport.clone(), binding.clone(), client);
         match name {
             "callisto_console" | "callisto_dialog" => {
                 let console = name == "callisto_console";
@@ -247,16 +244,8 @@ impl Controller {
                 let mut state = runtime.lock().unwrap();
                 if console {
                     let limit = args["limit"].as_u64().unwrap_or(50) as usize;
-                    let entries: Vec<_> = state
-                        .entries
-                        .iter()
-                        .rev()
-                        .take(limit)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .collect();
+                    let skip = state.entries.len().saturating_sub(limit);
+                    let entries: Vec<_> = state.entries.iter().skip(skip).collect();
                     let result = json!({"active":state.console,"entries":entries,"dropped":state.dropped,"retained":state.entries.len()});
                     if args["clear"] == true {
                         state.entries.clear();
@@ -273,13 +262,7 @@ impl Controller {
                 let params = if args["action"] == "reset" {
                     json!({"context":binding.top,"viewport":null,"devicePixelRatio":null})
                 } else {
-                    let width = args["width"]
-                        .as_u64()
-                        .context("viewport requires width and height")?;
-                    let height = args["height"]
-                        .as_u64()
-                        .context("viewport requires width and height")?;
-                    json!({"context":binding.top,"viewport":{"width":width,"height":height},"devicePixelRatio":args["device_pixel_ratio"].as_f64().unwrap_or(1.0)})
+                    json!({"context":binding.top,"viewport":{"width":args["width"],"height":args["height"]},"devicePixelRatio":args["device_pixel_ratio"].as_f64().unwrap_or(1.0)})
                 };
                 transport
                     .bidi
@@ -387,9 +370,6 @@ fn decode_png(bytes: &[u8]) -> Result<Capture> {
     let mut reader = decoder.read_info()?;
     if u64::from(reader.info().width) * u64::from(reader.info().height) > 16 * 1024 * 1024 {
         bail!("Screenshot exceeds 16 megapixel comparison limit");
-    }
-    if reader.output_buffer_size() > 64 * 1024 * 1024 {
-        bail!("Screenshot exceeds 64 MiB decoded limit");
     }
     let mut buffer = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buffer)?;

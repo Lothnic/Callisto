@@ -25,14 +25,13 @@ const traceDirectory=process.env.BACKGROUND_TRACE_DIR?resolve(process.env.BACKGR
 try{
  client=await new MCPClient(runtime,[],environment).initialize();fixture=new ZenFixture(client,{kind:process.env.CALLISTO_TEST_BROWSER||'zen',headless:false,allowSystemAccess:true});await fixture.start(origin+'/agent');
  if(traceDirectory){await fixture.call('callisto_trace',{action:'start',directory:traceDirectory});traceStarted=true;}
- stage='window manager';const display=await displayEnvironment();manager=spawn(process.env.BACKGROUND_WINDOW_MANAGER||'openbox',['--sm-disable'],{env:display,stdio:['ignore','ignore','pipe']});manager.stderr.on('data',b=>managerErrors=(managerErrors+b.toString()).slice(-1000));manager.on('error',error=>managerErrors=error.message);await until(async()=>(managerStatus=(await exec('wmctrl',['-m'],{env:display})).stdout).toLowerCase().includes('openbox'));
+ stage='window manager';const osEnvironment=await displayEnvironment();manager=spawn(process.env.BACKGROUND_WINDOW_MANAGER||'openbox',['--sm-disable'],{env:osEnvironment,stdio:['ignore','ignore','pipe']});manager.stderr.on('data',b=>managerErrors=(managerErrors+b.toString()).slice(-1000));manager.on('error',error=>managerErrors=error.message);await until(async()=>(managerStatus=(await exec('wmctrl',['-m'],{env:osEnvironment})).stdout).toLowerCase().includes('openbox'));
  await fixture.script('sentinel.textContent="Unsaved document marker"');await fixture.call('callisto_run',{steps:[{action:'fill_role',role:'textbox',name:'Agent name',value:'UNSAVED'}]});
  stage='human media';const human=await fixture.request(`/session/${fixture.session}/window/new`,{type:'tab'});await fixture.request(`/session/${fixture.session}/window`,{handle:human.handle});await fixture.request(`/session/${fixture.session}/url`,{url:origin+'/human'});
  const element=await fixture.request(`/session/${fixture.session}/element`,{using:'css selector',value:'#human'});await fixture.request(`/session/${fixture.session}/element/${Object.values(element)[0]}/click`,{});
  await until(async()=>await fixture.script('return !video.paused&&video.currentTime>0'));
- before=await inspect();stage='task';
+ stage='task';
  assert.equal(fixture.capabilities['moz:headless'],false,'Concurrency requires a real headful browser');
- const osEnvironment=await displayEnvironment();
 
  const clients=(await exec('wmctrl',['-lp'],{env:osEnvironment})).stdout.trim().split('\n').filter(Boolean);
  assert.equal(clients.length,1,'Expected exactly the owned browser window on this private X11 display');

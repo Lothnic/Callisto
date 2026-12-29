@@ -2,17 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {observationTextValues} from './observation-text.mjs';
 
-test('native wrapped JSON retains exact decoded page quotes and original output',()=>{
- const quote='Requires\n\nPython >=3.8';
- const text='tab: 123\n\n'+JSON.stringify({text:quote})+'\n\nPage: 1 navigation';
- const values=observationTextValues({content:[{type:'text',text}]});
- assert.ok(values.includes(text));assert.ok(values.includes(quote));
- assert.ok(!values.includes('Requires Python >=3.9'));
-});
-
 test('plain JSON, arrays and unwrapped strings keep existing observation behavior',()=>{
  const text=JSON.stringify([{text:'Observed source quotation'}]);
  assert.ok(observationTextValues(text).includes('Observed source quotation'));
+ assert.ok(observationTextValues(text).includes(text));
  assert.deepEqual(observationTextValues('plain text'),['plain text']);
 });
 

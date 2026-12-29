@@ -16,11 +16,11 @@ Thanks for helping. This project favors small, sharp diffs and honest numbers.
 
 ## Workflow
 
-1. Open (or comment on) the phase-tracker issue for the phase you're touching.
+1. Open or comment on an issue.
 2. Branch from `main`. Keep the branch scoped to one change.
 3. Use [Conventional Commits](https://www.conventionalcommits.org/):
    `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
-4. Make CI green (see below).
+4. Make CI green ([`ci.yml`](.github/workflows/ci.yml)).
 5. Open a PR. Describe *what* and *why*, link the issue/RFC.
 
 ## Local setup
@@ -46,16 +46,8 @@ cd ../eval
 ../harness/.venv/bin/pytest
 ```
 
-Copy [`.env.example`](.env.example) to `.env` for live agent runs. See the
-root [README](README.md) quickstart and `./run.sh --help`.
-
-## CI expectations
-
-| Job | Commands |
-| --- | --- |
-| `packages/mini` | `npm ci && npm run typecheck && npm test` |
-| `harness` | `pip install -e ".[dev]" && ruff check && pytest` |
-| `eval` | `pip install -e ".[dev]" && ruff check && pytest` + fake smoke run |
+Copy [`.env.example`](.env.example) to `.env` for live agent runs. See
+`./run.sh --help`.
 
 ## Good first issues
 

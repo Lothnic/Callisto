@@ -22,9 +22,7 @@ struct PendingGuard {
 }
 impl Drop for PendingGuard {
     fn drop(&mut self) {
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.remove(&self.id);
-        }
+        self.pending.lock().unwrap().remove(&self.id);
     }
 }
 
@@ -70,7 +68,6 @@ impl Bidi {
                 let Ok(message) = next else { break };
                 let text = match message {
                     Message::Text(text) => text.to_string(),
-                    Message::Binary(bytes) => String::from_utf8_lossy(&bytes).to_string(),
                     Message::Close(_) => break,
                     _ => continue,
                 };
@@ -78,10 +75,7 @@ impl Bidi {
                     continue;
                 };
                 if let Some(id) = value.get("id").and_then(Value::as_u64) {
-                    let sender = reader_pending
-                        .lock()
-                        .ok()
-                        .and_then(|mut pending| pending.remove(&id));
+                    let sender = reader_pending.lock().unwrap().remove(&id);
                     if let Some(sender) = sender {
                         let outcome = match value.get("error") {
                             Some(error) => Err(error.to_string()),
@@ -99,10 +93,7 @@ impl Bidi {
             // Wake every in-flight request when the connection drops instead
             // of leaving its receiver waiting indefinitely.
             reader_closed.store(true, Ordering::SeqCst);
-            let waiting = reader_pending
-                .lock()
-                .map(|mut pending| std::mem::take(&mut *pending))
-                .unwrap_or_default();
+            let waiting = std::mem::take(&mut *reader_pending.lock().unwrap());
             for (_, sender) in waiting {
                 let _ = sender.send(Err("BiDi connection closed".into()));
             }
@@ -118,15 +109,9 @@ impl Bidi {
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value> {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(anyhow!("BiDi connection closed"));
-        }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (sender, receiver) = oneshot::channel();
-        self.pending
-            .lock()
-            .map_err(|_| anyhow!("BiDi request registry is unavailable"))?
-            .insert(id, sender);
+        self.pending.lock().unwrap().insert(id, sender);
         let _guard = PendingGuard {
             pending: self.pending.clone(),
             id,
@@ -158,10 +143,8 @@ impl Bidi {
     }
     pub async fn disconnect(&self) {
         self.closed.store(true, Ordering::SeqCst);
-        if let Ok(mut pending) = self.pending.lock() {
-            for (_, sender) in pending.drain() {
-                let _ = sender.send(Err("BiDi connection closed".into()));
-            }
+        for (_, sender) in self.pending.lock().unwrap().drain() {
+            let _ = sender.send(Err("BiDi connection closed".into()));
         }
         // A blocked socket writer must not keep lease revocation waiting.
         let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
@@ -174,7 +157,6 @@ impl Bidi {
 /// Turn a BiDi `RemoteValue` into a plain JSON value.
 pub fn remote_to_json(value: &Value) -> Value {
     match value.get("type").and_then(Value::as_str) {
-        Some("undefined") | Some("null") => Value::Null,
         Some("array") | Some("set") | Some("nodelist") => value
             .get("value")
             .and_then(Value::as_array)

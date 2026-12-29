@@ -93,7 +93,3 @@ def compare_cmd(baseline: Path, candidate: Path) -> None:
     cand = json.loads((candidate / "summary.json").read_text(encoding="utf-8"))
     delta = cand.get("success_rate", 0.0) - base.get("success_rate", 0.0)
     click.echo(json.dumps({"success_rate_delta": delta, "baseline": base, "candidate": cand}, indent=2, sort_keys=True))
-
-
-if __name__ == "__main__":
-    cli()

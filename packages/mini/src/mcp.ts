@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import * as z from 'zod/v4'
 import { Mini, Page, type Snapshot } from './index.js'
-import { extractRows, type ExtractSpec } from './extract.js'
+import { extractRows } from './extract.js'
 
 const server = new McpServer({ name: 'callisto-mcp-server', version: '0.1.0' })
 server.registerTool('callisto_capabilities', {
@@ -71,10 +71,7 @@ const httpUrl = z.url().refine(v => /^https?:/i.test(v), 'Only HTTP(S) URLs are 
 const maxChars = z.number().int().min(1000).max(30000).optional().default(12000)
 let snapshotCache: { value: Snapshot; diff: boolean; revision: number } | undefined
 
-async function boundedSnapshot(m: Mini, options: { diff?: boolean; offset?: number; maxChars?: number } = {}) {
-  const offset = options.offset ?? 0
-  const limit = options.maxChars ?? 12000
-  const diff = options.diff ?? false
+async function boundedSnapshot(m: Mini, { diff = false, offset = 0, maxChars: limit = 12000 }: { diff?: boolean; offset?: number; maxChars?: number } = {}) {
   if (offset === 0) {
     // A failed recapture must not leave an older page available as its result.
     snapshotCache = undefined
@@ -247,7 +244,7 @@ server.registerTool('callisto_extract', {
   description: 'Read structured rows from the current page using CSS selectors: a row selector plus a field map. Optionally follow a next-page control and merge pages. Returns typed rows, not a snapshot, so counting and aggregation need one call.',
   inputSchema: extractSpecSchema,
   annotations,
-}, async (spec, context) => run(m => extractRows(m, spec as ExtractSpec), { signal: context.mcpReq.signal }))
+}, async (spec, context) => run(m => extractRows(m, spec), { signal: context.mcpReq.signal }))
 
 server.registerTool('callisto_run', {
   description: 'Run 1-40 dependent steps in one call: navigate, click/fill by ref or exact role, press, scroll, wait, wait_for text, and extract rows. Returns the last extraction and, optionally, a final snapshot. Stops at the first failure within a 60-second budget; earlier steps are not rolled back.',
@@ -271,7 +268,7 @@ server.registerTool('callisto_run', {
         case 'scroll': await m.scroll(step.delta_x, step.delta_y); break
         case 'wait': await m.wait(step.ms); break
         case 'wait_for': await waitForText(m, step.text, step.timeout_ms); break
-        case 'extract': extraction = await extractRows(m, step.spec as ExtractSpec); break
+        case 'extract': extraction = await extractRows(m, step.spec); break
       }
     } catch (error) {
       throw new Error(`Run stopped at step ${index + 1} (${step.action}); earlier steps may have completed: ${error instanceof Error ? error.message : String(error)}`)

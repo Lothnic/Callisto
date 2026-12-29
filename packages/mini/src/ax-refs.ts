@@ -1,7 +1,7 @@
-// Ref allocation + remap. Refs are stable by backendDOMNodeId: the same DOM
+// Ref allocation. Refs are stable by backendDOMNodeId: the same DOM
 // node gets the same `ax-N` for the life of the page, so refs survive clicks
 // and state changes without re-allocation (rfcs/0002). The registry also keeps
-// role/name/frameId per ref so a stale ref can be remapped heuristically.
+// role/name per ref for locator lookup.
 import { isInteractive, type PrunedNode } from './ax-prune.js'
 
 export interface RefInfo {
@@ -9,7 +9,6 @@ export interface RefInfo {
   backendDOMNodeId: number
   role: string
   name: string
-  frameId: string
 }
 
 export interface RefLookup {
@@ -32,14 +31,14 @@ export class RefRegistry {
   }
 
   /** Stable ref for a backend node — allocated once, reused thereafter. */
-  private intern(backendDOMNodeId: number, role: string, name: string, frameId: string): string {
+  private intern(backendDOMNodeId: number, role: string, name: string): string {
     const existing = this.byBackend.get(backendDOMNodeId)
     if (existing) {
-      existing.role = role // refresh remap hints; ref itself is fixed
+      existing.role = role // refresh lookup hints; ref itself is fixed
       existing.name = name
       return existing.ref
     }
-    const info: RefInfo = { ref: `ax-${this.next++}`, backendDOMNodeId, role, name, frameId }
+    const info: RefInfo = { ref: `ax-${this.next++}`, backendDOMNodeId, role, name }
     this.byBackend.set(backendDOMNodeId, info)
     this.byRef.set(info.ref, info)
     return info.ref
@@ -53,7 +52,7 @@ export class RefRegistry {
     this.currentRefs.clear()
     const visit = (n: PrunedNode): void => {
       if (isInteractive(n.role) && n.backendDOMNodeId != null) {
-        n.ref = this.intern(n.backendDOMNodeId, n.role, n.name, n.frameId)
+        n.ref = this.intern(n.backendDOMNodeId, n.role, n.name)
         this.currentRefs.add(n.ref)
       }
       n.children.forEach(visit)
@@ -84,17 +83,6 @@ export class RefRegistry {
     const a = actual.trim()
     const e = expected.trim()
     if (exact) return a === e
-    if (a === e) return true
     return a.toLowerCase().includes(e.toLowerCase())
-  }
-
-  /** Heuristic remap for a stale ref: another live ref with same role+name. */
-  remap(ref: string): RefInfo | undefined {
-    const stale = this.byRef.get(ref)
-    if (!stale) return undefined
-    for (const info of this.byRef.values()) {
-      if (info.ref !== ref && info.role === stale.role && info.name === stale.name) return info
-    }
-    return undefined
   }
 }

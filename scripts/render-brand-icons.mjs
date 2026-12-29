@@ -14,7 +14,7 @@ try {
    const scale=4,large=document.createElement('canvas');large.width=large.height=size*scale;
    large.getContext('2d').drawImage(image,0,0,large.width,large.height);
    const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
-   const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(large,0,0,size,size);
+   const ctx=canvas.getContext('2d');ctx.imageSmoothingQuality='high';ctx.drawImage(large,0,0,size,size);
    return canvas.toDataURL('image/png').split(',')[1];
   },{svg,size:job.size});
   await writeFile(job.output,Buffer.from(data,'base64'));

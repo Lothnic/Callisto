@@ -12,7 +12,7 @@ import {until} from './zen-fixture.mjs';
 import {prepareBrowseExtension} from './browse-extension.mjs';
 const exec=promisify(execFile);
 export class BrowseFixture {
- constructor({binary=process.env.BROWSE_BINARY||'browse',clientInfo={name:'callisto-validation',version:'1'}}={}){this.binary=binary;this.clientInfo=clientInfo;}
+ constructor({clientInfo={name:'callisto-validation',version:'1'}}={}){this.binary=process.env.BROWSE_BINARY||'browse';this.clientInfo=clientInfo;}
  async start(origin){
   this.binaryPath=(await exec('which',[this.binary])).stdout.trim();
   const base=join(homedir(),'snap/chromium/common');await mkdir(base,{recursive:true});this.directory=await mkdtemp(join(base,'callisto-browse-'));

@@ -14,7 +14,9 @@ npm test                     # unit tests only
 CALLISTO_SMOKE=1 npm test    # + browser smoke (needs local Chrome + network)
 ```
 
-Chrome discovery is handled by `chrome-launcher`; set `CHROME_PATH` to override.
+Mini picks its browser in this order: `CHROME_PATH`, `CALLISTO_BROWSER_PATH`,
+`packages/mini/browseros/browseros` if present, then the Chrome that
+`chrome-launcher` finds.
 
 ## Connect a host agent with MCP
 
@@ -43,7 +45,7 @@ connects its tools are available under `callisto`. Other MCP clients can launch
 - `callisto_capabilities` — reports the supported feature set (`run`, `extract`, `handoff`, `cancellation`, ...).
 
 `callisto_run` and `callisto_extract` share the same declarative interface as
-the Firefox/Zen backend; they do not evaluate arbitrary page JavaScript.
+the Firefox/Zen backend. No tool evaluates arbitrary page JavaScript.
 
 By default, each MCP server process owns one isolated browser, launched lazily on the first
 browser action. `callisto_navigate` and `callisto_snapshot` return accessibility
@@ -53,17 +55,10 @@ Snapshots returned over MCP default to 12,000 characters; use `nextOffset` with
 `callisto_find` to search the full tree. A new capture replaces that cached
 snapshot, and refs may become stale when the page changes. Snapshot refs are
 retired on document changes and their identifiers are not reused during the
-same Mini session. `callisto_batch` executes up to 10 structured actions in
-order, including role-based targets; earlier actions
-are not rolled back if a later one fails. `callisto_run` extends that idea to
-dependent sequences of up to 40 steps, including waits and extraction, and
-`callisto_extract` returns typed rows (row selector plus field map) rather than
-a snapshot. Extraction can follow a next-page control and merge pages; both
-tools avoid arbitrary page JavaScript so the Firefox/Zen backend behaves the
-same way. Navigation, actions and search
-invalidate cached snapshot pages, including when an action fails; request a new
-snapshot before continuing pagination. The server also exposes
-`callisto_press`, `callisto_scroll`, `callisto_screenshot`, and `callisto_close`.
+same Mini session. `callisto_batch` accepts role-based targets; neither it nor
+`callisto_run` rolls back earlier actions if a later one fails. Navigation,
+actions and search invalidate cached snapshot pages, including when an action
+fails; request a new snapshot before continuing pagination.
 Snapshots and search results include warnings when child frames could not be
 captured or attached to their owners. A failed main-frame capture is an error.
 In connected mode, `callisto_handoff` asks the user to complete a step in the
@@ -76,7 +71,6 @@ end-to-end verification.
 Calls are serialized. Closing the
 session removes its browser state; a subsequent call creates a fresh session.
 
-This interface exposes structured actions rather than arbitrary JavaScript.
 An experimental connected mode can open its own tab in a browser paired with
 browse. Set `CALLISTO_MCP_BROWSER=connected` and `CALLISTO_ALLOWED_ORIGINS` to
 the comma-separated origins to allow, with the browse CLI and extension already
@@ -84,10 +78,7 @@ installed and paired. Set `CALLISTO_BROWSE_COMMAND` if the CLI is not on PATH.
 This mode creates its own tab and runs navigation and input through browse's
 execution lifecycle, using browse's Patchright-backed executor. It does not
 adopt existing tabs. Session reset and changed-tab rejection are covered by
-connected tests; handoff timeout and cancellation and one human-confirmed
-fixture handoff are covered. Toolbar take-back and reconnect recovery are not
-yet adequately tested. See the
-[project README](../../README.md#experimental-connected-browser) for status.
+connected tests; reconnect recovery is not yet adequately tested.
 
 Mini is not a complete Playwright API or a sandbox for untrusted pages; browser actions
 can modify websites. Same-origin iframe ref actions are supported; cross-origin
@@ -167,7 +158,7 @@ await mini.close()
 [rfcs/0002](../../rfcs/0002-a11y-tree.md).
 
 ```
-[ax-3] button "Add to Cart" {focused,clickable}
+[ax-3] button "Add to Cart" {focused}
 [ax-12] textbox "Search" =laptop
 navigation "Main"
   [ax-7] link "Sign in"
@@ -198,19 +189,15 @@ node packages/mini/scripts/tokens.mjs \
   https://github.com https://linear.app https://amazon.com
 ```
 
-Callisto defaults to the bundled `packages/mini/browseros/browseros` binary.
-`CHROME_PATH` can override it. In root/Docker environments, set
-`CALLISTO_NO_SANDBOX=1`.
+In root/Docker environments, set `CALLISTO_NO_SANDBOX=1`.
 
-Measured with BrowserOS 142.0.7552.49 on this repo. Agent-browser / Playwright MCP
-columns are intentionally `TBD` until the same URLs are run with those tools. Do
-not publish guessed comparison numbers.
+Measured with BrowserOS 142.0.7552.49 on this repo.
 
-| URL | Callisto chars | Callisto ~tokens | agent-browser ~tokens | Playwright MCP ~tokens | Notes |
-| --- | ---: | ---: | ---: | ---: | --- |
-| https://github.com | 1,308 | 327 | TBD | TBD | Full accessibility layout captured with stable refs |
-| https://linear.app | 2,882 | 721 | TBD | TBD | Full accessibility layout captured with stable refs |
-| https://amazon.com | 212 | 53 | TBD | TBD | CAPTCHA / anti-bot page in headless mode |
+| URL | Callisto chars | Callisto ~tokens | Notes |
+| --- | ---: | ---: | --- |
+| https://github.com | 1,308 | 327 | Full accessibility layout captured with stable refs |
+| https://linear.app | 2,882 | 721 | Full accessibility layout captured with stable refs |
+| https://amazon.com | 212 | 53 | CAPTCHA / anti-bot page in headless mode |
 
 `amazon.com` is not representative of the real homepage in this run: Amazon
 served an anti-bot CAPTCHA page under headless automation, yielding a small
@@ -219,7 +206,7 @@ served an anti-bot CAPTCHA page under headless automation, yielding a small
 ## API
 
 Targets are `{ x, y }` coordinates or opaque string refs (`ax-N`). Refs come
-from the snapshot and resolve to the element's box-model center at action time;
+from the snapshot and resolve to the center of the element's visible area at action time;
 they are stable by DOM node, so a ref survives clicks and state changes.
 
 ### Agent signals
@@ -244,7 +231,7 @@ opens, and tab closes.
 | `goto` / `goBack` / `goForward` / `reload` | Playwright-shaped navigation |
 | `click` / `fill` / `press` | `(locatorOrRef, ...) => Promise<void>` |
 | `locator` | `('[callisto-ref="ax-N"]') => Locator` |
-| `getByRole` / `getByText` / `getByLabel` | resolves against the latest snapshot refs |
+| `getByRole` / `getByText` / `getByLabel` | resolves against the snapshot refs, which each action refreshes first |
 | `accessibility.snapshot` | `({ diff?: boolean }?) => Promise<{ url, title, text }>` — Callisto's pruned tree or ref-keyed diff |
 | `screenshot` | `({ fullPage?, path? }?) => Promise<Buffer>` |
 | `evaluate` | `(fn: string \| Function, ...args) => Promise<T>` |

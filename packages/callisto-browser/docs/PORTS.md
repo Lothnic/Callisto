@@ -22,20 +22,3 @@ Flags (BrowserOS):
 |------|------|-----|
 | Sidebar HTTP/WS | **54321** | current `web_server.py` |
 | Future host migrate | **9200** | align with BrowserOS agent port |
-
-## Product recommendation
-
-1. Callisto Browser starts with CDP enabled (fixed port or write port file).
-2. Callisto Host connects as CDP **client** (no second Chrome).
-3. Side panel extension talks only to Callisto Host on localhost.
-4. Optionally `--disable-browseros-server` if BrowserOS agent conflicts with Callisto Host.
-
-## Env vars (Callisto)
-
-```bash
-CALLISTO_BROWSER_PATH=/path/to/callisto          # binary
-CALLISTO_CDP_PORT=9100                           # attach
-CALLISTO_HOST_PORT=54321                         # side panel
-BROWSEROS_SRC=...                                # build upstream
-CHROMIUM_SRC=...                                 # Chromium checkout
-```

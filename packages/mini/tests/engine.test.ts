@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 const smoke = Boolean(process.env.CALLISTO_SMOKE)
 
 test('browser: password redaction, offscreen actions and form input', { skip: !smoke }, async () => {
-  const mini = await Mini.launch({ headless: true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : [] })
+  const mini = await Mini.launch({ headless: true })
   const page = new Page(mini)
   try {
     const html = '<label>Search <input value="old"></label><label>Secret <input type="password" value="my-secret"></label>' +
@@ -35,7 +35,7 @@ test('browser: navigation timeout is bounded and the session can recover', { ski
     res.write('<title>Still loading</title>')
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const mini = await Mini.launch({ headless: true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : [] })
+  const mini = await Mini.launch({ headless: true })
   try {
     const address = server.address() as { port: number }
     await assert.rejects(mini.goto(`http://127.0.0.1:${address.port}`, { timeout: 200 }), /timed out/)

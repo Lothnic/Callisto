@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from .openai_compat import OpenAICompatibleModel
 
-_API_URL = "https://api.generalcompute.com/v1/chat/completions"
 _DEFAULT_MODEL = "minimax-m2.7"
 
 
@@ -14,7 +13,7 @@ class GeneralComputeModel(OpenAICompatibleModel):
     Reads GENERALCOMPUTE_API_KEY from the environment.
     """
 
-    api_url = _API_URL
+    api_url = "https://api.generalcompute.com/v1/chat/completions"
     default_model = _DEFAULT_MODEL
     api_key_env = "GENERALCOMPUTE_API_KEY"
     provider_name = "General Compute"

@@ -6,8 +6,10 @@ answer near the step budget — without rejecting good partial answers.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
+from urllib.parse import urlparse, urlunparse
 
 # Pure planning / unfinished openers — only when the WHOLE message is thin.
 # Avoid matching "let me know" inside a real answer.
@@ -46,7 +48,6 @@ _BLOCKED_MARKERS = (
     "captcha",
     "just a moment",
     "enable javascript and cookies",
-    "sorry, you have been blocked",
 )
 
 STUCK_NUDGE = (
@@ -104,32 +105,25 @@ PINGPONG_WINDOW = 6
 
 def has_answer_evidence(text: str) -> bool:
     """True if text looks like it reports concrete findings."""
-    if len(text) >= 200 and _EVIDENCE_MARKERS.search(text):
-        return True
-    if len(text) >= 80 and _EVIDENCE_MARKERS.search(text):
-        # multiple evidence hits stronger
-        hits = len(_EVIDENCE_MARKERS.findall(text))
-        return hits >= 2 or bool(
-            re.search(r"https?://|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", text, re.I)
-        )
-    return False
+    if len(text) < 80:
+        return False
+    hits = len(_EVIDENCE_MARKERS.findall(text))
+    return hits >= (1 if len(text) >= 200 else 2) or bool(
+        re.search(r"https?://|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", text, re.I)
+    )
 
 
-def is_acceptable_final(text: str | None, *, step: int, min_chars: int = 8) -> bool:
+def is_acceptable_final(text: str, *, step: int) -> bool:
     """
     True if `text` looks like a real task answer rather than empty/planning filler.
 
     Substantial answers with URLs/contacts/prices always pass — even if they also
     say "let me know if you want more" (common false positive before).
     """
-    if text is None:
-        return False
     cleaned = " ".join(text.strip().split())
-    if not cleaned:
-        return False
     if len(cleaned) < 3:
         return False
-    if len(cleaned) < min_chars and step < 1:
+    if len(cleaned) < 8 and step < 1:
         return False
 
     # Evidence-rich answers win — never bounce a good partial result.
@@ -153,46 +147,32 @@ def is_acceptable_final(text: str | None, *, step: int, min_chars: int = 8) -> b
     return True
 
 
+def _result_text(result: dict[str, Any]) -> str:
+    val = result.get("value")
+    parts = [result.get("error"), json.dumps(val) if isinstance(val, dict) else val]
+    return " ".join(p for p in parts if isinstance(p, str)).lower()
+
+
 def result_looks_blocked(result: dict[str, Any]) -> bool:
     """Detect bot-wall / block interstitial text in a tool result."""
-    chunks: list[str] = []
-    if isinstance(result.get("error"), str):
-        chunks.append(result["error"])
-    val = result.get("value")
-    if isinstance(val, str):
-        chunks.append(val)
-    elif isinstance(val, dict):
-        chunks.append(json_dumps_safe(val))
-    blob = " ".join(chunks).lower()
+    blob = _result_text(result)
     return any(m in blob for m in _BLOCKED_MARKERS)
-
-
-def json_dumps_safe(obj: Any) -> str:
-    import json
-
-    try:
-        return json.dumps(obj, default=str)
-    except Exception:
-        return str(obj)
 
 
 _BLANK_URLS = frozenset({
     "",
     "about:blank",
-    "chrome://newtab/",
     "chrome://new-tab-page/",
     "edge://newtab/",
 })
 
 
-def is_blank_url(url: str | None) -> bool:
-    if url is None:
-        return True
+def is_blank_url(url: str) -> bool:
     u = url.strip().lower()
     return u in _BLANK_URLS or u.startswith("chrome://newtab")
 
 
-def blank_page_noop_reason(call: dict[str, Any], current_url: str | None) -> str | None:
+def blank_page_noop_reason(call: dict[str, Any], current_url: str) -> str | None:
     """If the agent is about to waste a turn on about:blank, return an error string."""
     if not is_blank_url(current_url):
         return None
@@ -211,13 +191,13 @@ def blank_page_noop_reason(call: dict[str, Any], current_url: str | None) -> str
             "then snapshot."
         )
 
-    if "page.url" in code.lower() and "page.goto" not in code.lower() and ".click" not in code.lower():
+    if "page.url" in code.lower() and ".click" not in code.lower():
         return (
             f"Already on {current_url or 'about:blank'}. "
             "Do not re-query the URL. Call page.goto to a relevant site for the task."
         )
 
-    if "page.title" in code.lower() and "page.goto" not in code.lower():
+    if "page.title" in code.lower():
         return (
             "Blank page has no useful title. Navigate with page.goto before inspecting the page."
         )
@@ -272,7 +252,6 @@ _NAV_FAILURE_MARKERS = (
     "this webpage is not available",
     "dns_probe",
     "404",
-    "page not found",
     "not found",
     "does not exist",
     "net::err_",
@@ -281,17 +260,12 @@ _NAV_FAILURE_MARKERS = (
 
 def normalize_url_key(url: str) -> str:
     """Lowercase host+path without trailing slash (except root)."""
-    from urllib.parse import urlparse, urlunparse
-
     try:
         p = urlparse(url.strip())
-        if not p.scheme:
-            return url.strip().lower().rstrip("/")
         path = p.path or "/"
         if path != "/" and path.endswith("/"):
             path = path[:-1]
-        netloc = p.netloc.lower()
-        return urlunparse((p.scheme.lower(), netloc, path, "", "", "")).lower()
+        return urlunparse((p.scheme, p.netloc, path, "", "", "")).lower()
     except Exception:
         return url.strip().lower().rstrip("/")
 
@@ -301,10 +275,6 @@ _HOST_IN_TEXT_RE = re.compile(
     r"\b(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}\b",
     re.I,
 )
-# Tokens that look like hostnames but are prose abbreviations / loopback.
-_HOST_DENY = frozenset({
-    "e.g", "i.e", "etc", "localhost",
-})
 
 
 def extract_urls_from_text(text: str) -> set[str]:
@@ -312,65 +282,22 @@ def extract_urls_from_text(text: str) -> set[str]:
     for m in _URL_IN_TEXT_RE.findall(text or ""):
         cleaned = m.rstrip(".,);]}>\"'")
         found.add(normalize_url_key(cleaned))
-        # Also allow host root as grounded once any URL from that host appears
-        try:
-            from urllib.parse import urlparse
-
-            p = urlparse(cleaned)
-            if p.scheme and p.netloc:
-                found.add(normalize_url_key(f"{p.scheme}://{p.netloc}/"))
-                found.add(normalize_url_key(f"{p.scheme}://{p.netloc}"))
-        except Exception:
-            pass
     # Seed bare domains from user tasks so "go to wikipedia.org" grounds navigation.
     for host in _HOST_IN_TEXT_RE.findall(text or ""):
-        h = host.lower().rstrip(".")
-        if h in _HOST_DENY or h.endswith(".e.g") or h.endswith(".i.e"):
-            continue
-        if h.count(".") < 1:
-            continue
-        found.add(normalize_url_key(f"https://{h}/"))
-        found.add(normalize_url_key(f"https://{h}"))
-        if not h.startswith("www."):
-            found.add(normalize_url_key(f"https://www.{h}/"))
+        found.add(normalize_url_key(f"https://{host}/"))
     return found
 
 
 def _base_domain(host: str) -> str:
     """Best-effort registrable domain (last two labels). Good enough for agent grounding."""
     host = host.lower().removeprefix("www.")
-    parts = [p for p in host.split(".") if p]
-    if len(parts) >= 2:
-        return ".".join(parts[-2:])
-    return host
+    return ".".join([p for p in host.split(".") if p][-2:])
 
 
 def host_is_grounded(host: str, grounded_urls: set[str], grounded_text: str = "") -> bool:
     """True if host (or its base domain / a sibling subdomain) was seen in evidence."""
-    host = (host or "").lower()
-    if not host:
-        return False
-    bare = host.removeprefix("www.")
-    blob = (grounded_text or "").lower()
-    if host in blob or bare in blob:
-        return True
     base = _base_domain(host)
-    if base and (base in blob or f".{base}" in blob):
-        return True
-    for g in grounded_urls:
-        gl = g.lower()
-        if any(
-            marker in gl
-            for marker in (
-                f"://{host}",
-                f"://www.{bare}",
-                f"://{bare}",
-            )
-        ):
-            return True
-        if base and base in gl:
-            return True
-    return False
+    return bool(base) and (base in grounded_text or any(base in g for g in grounded_urls))
 
 
 def parse_goto_url(code: str) -> str | None:
@@ -399,8 +326,6 @@ def invented_goto_reason(
     if not url.startswith("http://") and not url.startswith("https://"):
         return None
 
-    from urllib.parse import urlparse
-
     try:
         p = urlparse(url)
     except Exception:
@@ -416,31 +341,11 @@ def invented_goto_reason(
 
     path = (p.path or "/").rstrip("/") or "/"
     blob = grounded_text.lower()
-    # Substring grounding: path or full URL must have appeared in tool text
-    if blob:
-        candidates = [
-            url.lower(),
-            key,
-            f"{host}{path}".lower(),
-            f"{host}{p.path or ''}".lower(),
-        ]
-        if path != "/" and path.lower().lstrip("/") in blob:
-            # weak: only if multi-char path token appears — still require host nearby
-            if host_is_grounded(host, grounded_urls, blob):
-                return None
-        if any(c and c in blob for c in candidates):
-            return None
-
-    # Homepage of a host (or known sibling subdomain, e.g. en.wikipedia.org
-    # after wikipedia.org) is OK once the site is grounded.
-    root_key = normalize_url_key(f"{p.scheme}://{p.netloc}/")
-    root_key2 = normalize_url_key(f"{p.scheme}://{p.netloc}")
     host_seen = host_is_grounded(host, grounded_urls, blob)
-
-    if path == "/" and (root_key in grounded_urls or root_key2 in grounded_urls or host_seen):
+    if host_seen and (path == "/" or path.lower().lstrip("/") in blob):
         return None
 
-    if path != "/" and host_seen:
+    if host_seen:
         return (
             f"Invented path not in evidence: {url}. Host {host} was seen, but this "
             f"path never appeared in tool results. Click an in-page link/ref "
@@ -456,15 +361,7 @@ def invented_goto_reason(
 
 def navigation_failure_note(result: dict[str, Any], requested_url: str | None = None) -> str | None:
     """If the page looks like a Chrome error / dead nav, return a clear agent note."""
-    chunks: list[str] = []
-    val = result.get("value")
-    if isinstance(val, str):
-        chunks.append(val)
-    elif isinstance(val, dict):
-        chunks.append(json_dumps_safe(val))
-    if isinstance(result.get("error"), str):
-        chunks.append(result["error"])
-    blob = " ".join(chunks).lower()
+    blob = _result_text(result)
     if not any(m in blob for m in _NAV_FAILURE_MARKERS):
         return None
     where = f" for {requested_url}" if requested_url else ""
@@ -521,15 +418,9 @@ def extract_click_ref(code: str) -> str | None:
     return m.group(1) or m.group(2)
 
 
-def is_pingpong(family_history: list[str], window: int = PINGPONG_WINDOW) -> bool:
-    """True if the last `window` families strictly alternate between two values."""
-    if len(family_history) < window:
+def is_pingpong(family_history: list[str]) -> bool:
+    """True if the last PINGPONG_WINDOW families strictly alternate between two values."""
+    recent = family_history[-PINGPONG_WINDOW:]
+    if len(recent) < PINGPONG_WINDOW or recent[0] == recent[1]:
         return False
-    recent = family_history[-window:]
-    a, b = recent[0], recent[1]
-    if a == b:
-        return False
-    for i, f in enumerate(recent):
-        if f != (a if i % 2 == 0 else b):
-            return False
-    return True
+    return all(f == recent[i % 2] for i, f in enumerate(recent))

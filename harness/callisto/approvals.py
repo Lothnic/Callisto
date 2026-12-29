@@ -1,7 +1,6 @@
 """approvals.py — category-based approval rules for tool calls.
 
-Replaces the flat SENSITIVE_TOOLS set and the @requires_approval decorator
-from Phase 3. This is the single approval mechanism — one source of truth.
+This is the single approval mechanism.
 
 Each rule matches a regex against the serialised tool arguments and triggers
 an approval prompt with a category name and human-readable message.
@@ -9,8 +8,8 @@ an approval prompt with a category name and human-readable message.
 IMPORTANT — BYPASS RISK (documented, not oversold):
 
     Approval rules are a defense-in-depth layer, NOT a guarantee. They catch
-    obvious patterns in bash commands; a sufficiently motivated or adversarial
-    agent can phrase around them. The human-in-the-loop on the CLI is the
+    obvious patterns in bash commands and clicks on snapshot refs; a sufficiently
+    motivated or adversarial agent can phrase around them. The human-in-the-loop on the CLI is the
     actual safety boundary.
 """
 from __future__ import annotations
@@ -68,7 +67,6 @@ DEFAULT_RULES: list[ApprovalRule] = [
         message="This action modifies account or permission settings.",
     ),
     # Catch-all: any bash command not matched above still requires approval.
-    # repl calls are NOT matched — they don't need approval.
     ApprovalRule(
         category="shell",
         pattern=re.compile(r".*"),  # matches anything
@@ -101,19 +99,15 @@ def check_approval(
     ruleset = rules if rules is not None else DEFAULT_RULES
     approved = auto_approve or set()
 
-    # ── repl element click approval check ────────────────────────────
     if call["name"] == "repl":
         code = call.get("arguments", {}).get("code", "")
-        # Find all referenced elements matching ax-\d+ in the JS code
         refs = re.findall(r"ax-\d+", code)
         if not refs or not last_snapshot_text:
             return None
 
-        # Search for corresponding ref lines in the last accessibility tree snapshot
         for ref in refs:
             for line in last_snapshot_text.splitlines():
                 if f"[{ref}]" in line:
-                    # Check rules against this snapshot line
                     for rule in ruleset:
                         if rule.category == "shell":
                             continue  # skip shell catch-all for repl clicks
@@ -127,9 +121,7 @@ def check_approval(
                             )
         return None
 
-    # ── bash approval check ──────────────────────────────────────────
     if call["name"] in ("bash", "repo.exec"):
-        # Serialise arguments for pattern matching
         args_text = json.dumps({"cmd": shell_command(call.get("arguments", {}).get("cmd", ""))})
 
         for rule in ruleset:

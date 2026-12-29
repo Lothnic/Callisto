@@ -33,7 +33,6 @@ async def client():
     c.terminate()
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(SKIP, reason=SKIP_REASON)
 async def test_launch_eval_close(client: SidecarClient):
     """Full lifecycle: launch → eval → close."""
@@ -44,7 +43,6 @@ async def test_launch_eval_close(client: SidecarClient):
     assert result["value"] == 2
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(SKIP, reason=SKIP_REASON)
 async def test_screenshot_returns_base64(client: SidecarClient):
     """page.screenshot() should come back as { type: 'base64', data: '...' }."""
@@ -59,7 +57,6 @@ async def test_screenshot_returns_base64(client: SidecarClient):
     assert isinstance(value.get("data"), str) and len(value["data"]) > 0
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(SKIP, reason=SKIP_REASON)
 async def test_eval_mini_is_not_in_scope(client: SidecarClient):
     """Mini stays internal; eval exposes the Playwright-shaped page facade."""
@@ -77,7 +74,6 @@ async def test_eval_mini_is_not_in_scope(client: SidecarClient):
     assert result["value"] == "still alive"
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(SKIP, reason=SKIP_REASON)
 async def test_100kb_truncation(client: SidecarClient):
     """Output over 100KB should be returned with truncated: true."""
@@ -91,7 +87,6 @@ async def test_100kb_truncation(client: SidecarClient):
     assert len(result["value"]) <= 100 * 1024 + 100  # small fudge for JSON overhead
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(SKIP, reason=SKIP_REASON)
 async def test_eval_syntax_error_returns_error_not_crash(client: SidecarClient):
     """Syntax errors inside eval must return { ok: false }, not crash the process."""
@@ -106,7 +101,6 @@ async def test_eval_syntax_error_returns_error_not_crash(client: SidecarClient):
     assert result["value"] == 42
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(SKIP, reason=SKIP_REASON)
 async def test_unknown_method_returns_error(client: SidecarClient):
     """Calling an unknown method returns { ok: false }, no crash."""

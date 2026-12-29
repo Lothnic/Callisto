@@ -109,7 +109,6 @@ export class Mini {
    * Applied in flushPendingFocus() before the next snapshot/eval return.
    */
   private pendingFocusTargetId: string | undefined
-  private signalListenersInstalled = false
   private operationSignal: AbortSignal | undefined
   private pageRevision = 0
 
@@ -124,8 +123,7 @@ export class Mini {
     await mini.installSignalListeners()
     // Seed current target so popup auto-focus has a baseline.
     try {
-      const pages = await mini.pages()
-      if (pages[0]) mini.currentTargetId = pages[0].id
+      mini.currentTargetId = (await mini.pages())[0]?.id
     } catch {
       /* ignore */
     }
@@ -166,10 +164,9 @@ export class Mini {
 
   /** Scope cancellation to one serialized host operation. */
   async withAbortSignal<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
-    const previous = this.operationSignal
     this.operationSignal = signal
     try { this.throwIfAborted(); const result = await work(); this.throwIfAborted(); return result }
-    finally { this.operationSignal = previous }
+    finally { this.operationSignal = undefined }
   }
 
   /** @internal Check cancellation between dependent operations. */
@@ -529,7 +526,6 @@ export class Mini {
     await switchTarget(this.session, targetId)
     this.currentTargetId = targetId
     // switchTarget opens a new CDP client — re-bind signal listeners on it.
-    this.signalListenersInstalled = false
     await this.installSignalListeners()
     this.resetPageState()
   }
@@ -619,14 +615,10 @@ export class Mini {
 
   // --- internals ---
 
-  private resetSnapshotBaseline(): void {
-    this.lastSnapshotText = undefined
-  }
-
   /** Drop snapshot baseline + ref registry after a document change. */
   private resetPageState(): void {
     this.pageRevision++
-    this.resetSnapshotBaseline()
+    this.lastSnapshotText = undefined
     this.refs.reset()
   }
 
@@ -643,10 +635,6 @@ export class Mini {
   }
 
   private async installSignalListeners(): Promise<void> {
-    // Only register CDP listeners once per Mini — re-registering stacks handlers.
-    if (this.signalListenersInstalled) return
-    this.signalListenersInstalled = true
-
     ;(this.cdp as unknown as EventEmitter).on('Page.frameNavigated', (event: {frame?: {parentId?: string}}) => {
       if (event.frame && !event.frame.parentId) this.resetPageState()
     })
@@ -918,37 +906,6 @@ export class Mini {
       await sleep(Math.min(50, Math.max(0, deadline - Date.now())))
     }
     throw new Error(`${action}: target ${target} not actionable after ${timeout}ms (${lastReason})`)
-  }
-
-  /** A target is either raw coordinates or a ref resolved to its box center. */
-  private async resolve(target: Target): Promise<Point> {
-    if (isPoint(target)) return target
-    let cleanRef = target
-    if (cleanRef.startsWith('[') && cleanRef.endsWith(']')) {
-      cleanRef = cleanRef.slice(1, -1)
-    }
-    let info = this.refs.get(cleanRef) ?? this.refs.remap(cleanRef)
-    if (!info) {
-      throw new Error(`ref "${target}" unknown — call snapshot() first.`)
-    }
-    try {
-      return await this.boxCenter(info.backendDOMNodeId)
-    } catch {
-      // Node detached since snapshot: try a same-role+name survivor once.
-      const remapped = this.refs.remap(cleanRef)
-      if (remapped && remapped.backendDOMNodeId !== info.backendDOMNodeId) {
-        return await this.boxCenter(remapped.backendDOMNodeId)
-      }
-      throw new Error(`ref "${target}" is stale — re-snapshot and retry.`)
-    }
-  }
-
-  /** Center of a backend node's content box, via CDP box model. */
-  private async boxCenter(backendNodeId: number): Promise<Point> {
-    await this.cdp.DOM.scrollIntoViewIfNeeded({ backendNodeId })
-    const { model } = await this.cdp.DOM.getBoxModel({ backendNodeId })
-    const q = model.content // [x1,y1, x2,y2, x3,y3, x4,y4]
-    return { x: Math.round((q[0] + q[2] + q[4] + q[6]) / 4), y: Math.round((q[1] + q[3] + q[5] + q[7]) / 4) }
   }
 
   private async mouse(p: Point, button: MouseButton, clickCount: number): Promise<void> {

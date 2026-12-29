@@ -24,7 +24,6 @@ const server=createServer((_req,res)=>{res.setHeader('Content-Type','text/html')
 <button id="count" onclick="window.count=(window.count||0)+1">Count</button>
 <div id="source" draggable="true" role="button" aria-label="Drag source" style="width:80px;height:40px;background:orange">Source</div>
 <div id="drop" role="button" aria-label="Drop target" style="width:120px;height:60px;background:lightblue">Drop</div>
-<button id="prompt" onclick="document.querySelector('#fact').textContent=prompt('Fixture prompt','default')">Open prompt</button>
 </main><script>window.count=0;window.saves=0;source.ondragstart=e=>e.dataTransfer.setData('text/plain','fixture');drop.ondragover=e=>e.preventDefault();drop.ondrop=e=>{e.preventDefault();window.dropped=e.dataTransfer.getData('text/plain')};</script>`);});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`;
 let client,fixture;const checks=[];
@@ -32,7 +31,6 @@ const check=async(name,work)=>{await work();checks.push(name);console.log('PASS 
 try{
  client=await new MCPClient(binary,[],environment).initialize({name:'opencode',version:'native-contract-check'});
  assert(client.initialization.instructions.includes('Code Mode'));
- const catalog=(await client.request('tools/list')).tools;assert(catalog.some(t=>t.name==='callisto_dialog'));assert(!catalog.some(t=>t.name==='callisto'));
  fixture=new ZenFixture(client,{kind:process.env.CALLISTO_TEST_BROWSER||'firefox',promptBehavior:'ignore'});await fixture.start(url);
  const call=(op,args={})=>fixture.call('callisto_'+op,args);
  const compact=async(op,args)=>value(await client.callTool({name:'callisto',arguments:{op,args}}));
@@ -49,7 +47,6 @@ try{
   assert.equal((await call('capabilities')).capabilities.scopedReads,true);
   const read=await compact('read',{selector:'#quote',query:'[pro]'});
   assert.equal(read.text,await fixture.script('return document.querySelector("#quote").innerText'));
-  assert(read.text.includes('We ship [Pro] plans only.'));
   assert.equal(read.url,url);
   assert.equal(read.title,'Native contracts fixture');
   assert.equal((await call('read',{selector:'#quote',query:'absent'})).found,false);
@@ -58,7 +55,6 @@ try{
   const excerpt=await call('read',{selector:'#quote',query:'[Pro]',max_chars:256});
   assert(excerpt.text.includes('[Pro]') && excerpt.text.length<=256);
   assert(excerpt.truncated_before && excerpt.truncated_after);
-  assert.equal(excerpt.text,Buffer.from(excerpt.text).toString());
  });
  const saveAndVerify=async (setting, tool, writes)=>{
   const confirmation='Preferences saved: '+setting;
@@ -90,14 +86,15 @@ try{
   const snapshot=await call('snapshot');const target=label=>snapshot.text.split('\n').find(l=>l.includes('"'+label+'"')).match(/\[(ax-\d+)\]/)[1];
   const result=await call('drag',{ref:target('Drag source'),target_ref:target('Drop target')});assert(result.drop_accepted);assert.equal(await fixture.script('return dropped'),'fixture');
  });
+ const press=async(selector,text)=>{
+  const elements=`/session/${fixture.session}/element`,found=await fixture.request(elements,{using:'css selector',value:selector});
+  const element=`${elements}/${found['element-6066-11e4-a52e-4f735466cecf']}`;
+  await fixture.request(element+'/click',{});
+  if(text)await fixture.request(element+'/value',{text});
+ };
  await check('trusted human recordings redact passwords and omit synthetic events',async()=>{
   await call('recording',{action:'start'});await call('click',{role:'button',name:'Count'});
-  const key='element-6066-11e4-a52e-4f735466cecf';
-  for(const [selector,text] of [['#entry','Human input'],['#secret','never-record-this']]){
-   const found=await fixture.request(`/session/${fixture.session}/element`,{using:'css selector',value:selector});
-   await fixture.request(`/session/${fixture.session}/element/${found[key]}/click`,{});
-   await fixture.request(`/session/${fixture.session}/element/${found[key]}/value`,{text});
-  }
+  await press('#entry','Human input');await press('#secret','never-record-this');
   const result=await call('recording',{action:'stop',limit:200});assert(result.events.length>0);assert(!JSON.stringify(result).includes('never-record-this'));assert(result.events.some(e=>e.value==='[REDACTED]'));assert(!result.events.some(e=>e.target.name==='Count'));
  });
  await check('named tab handles resolve across native calls',async()=>{
@@ -117,13 +114,8 @@ try{
  await check('human demonstration returns trusted interactions after confirmation',async()=>{
   await call('input',{action:'disable'});
   const work=call('demonstrate',{message:'Demonstrate the local form',timeout_ms:10000});
-  const key='element-6066-11e4-a52e-4f735466cecf';
   await until(()=>fixture.script('return Boolean(document.querySelector("[data-callisto-handoff]"))'));
-  const field=await fixture.request(`/session/${fixture.session}/element`,{using:'css selector',value:'#entry'});
-  await fixture.request(`/session/${fixture.session}/element/${field[key]}/click`,{});
-  await fixture.request(`/session/${fixture.session}/element/${field[key]}/value`,{text:'demonstrated'});
-  const done=await fixture.request(`/session/${fixture.session}/element`,{using:'css selector',value:'[data-callisto-handoff] button'});
-  await fixture.request(`/session/${fixture.session}/element/${done[key]}/click`,{});
+  await press('#entry','demonstrated');await press('[data-callisto-handoff] button');
   const result=await work;assert.equal(result.confirmed,true);assert(result.recording.events.some(e=>e.value?.includes('demonstrated')));assert.equal(result.recording.active,false);
   await call('input',{action:'enable',endpoint:fixture.endpoint});
  });

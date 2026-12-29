@@ -1,6 +1,6 @@
 # RFC 0003 — Agent loop & sidecar architecture
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [RFC 0004](0004-auth-safety-memory.md)
 - **Phase:** 3
 - **Author:** Lothnic
 
@@ -29,7 +29,7 @@ harness/ (Python)  ──stdio JSON-RPC──▶  packages/mini/src/sidecar.ts
 `packages/mini` ships a CLI binary registered in `package.json`:
 
 ```json
-"bin": { "callisto-sidecar": "./src/sidecar.ts" }
+"bin": { "callisto-sidecar": "./dist/sidecar.js" }
 ```
 
 `sidecar_client.py` invokes `callisto-sidecar` from `$PATH`. No relative
@@ -68,12 +68,8 @@ with unknown versions with `{ ok: false, error: "unsupported protocol version N"
 
 ### `eval` semantics
 
-`code` is executed as the body of an `async` function with `mini` (the live
-instance) in scope. The return value is serialized and returned.
-
-**Forbidden inside `eval`:** `mini.close()` may not be called from user code —
-the sidecar owns the Mini lifecycle. Calling it from eval will return an error,
-not execute.
+`code` is executed as the body of an `async` function with only `page` (the live
+`Page`) in scope. The return value is serialized and returned.
 
 **eval failures:** Thrown exceptions (including syntax errors and timeouts) are
 caught, never propagated as sidecar crashes, and returned as:
@@ -92,7 +88,7 @@ calls until `close` + `launch` is re-issued.
 
 The return value of `eval` is serialized as follows:
 
-1. **`Buffer` / `Uint8Array`** (e.g., `mini.screenshot()`) → base64-encoded
+1. **`Buffer` / `Uint8Array`** (e.g., `page.screenshot()`) → base64-encoded
    string: `{ "type": "base64", "data": "<b64>" }`. The model receives the
    string; the harness re-decodes it if it needs the raw bytes.
 2. **`BigInt`** → coerced to string before serialization.
@@ -110,8 +106,8 @@ browser-use's approach.
 ## The two tools (as primitives)
 
 - **`repl(code)`** — sends `code` to the sidecar's `eval`. The model drives the
-  browser by writing JS: `return (await mini.snapshot()).text`, `await
-  mini.click('ax-3')`, etc. One tool, all of Mini.
+  browser by writing JS: `return (await page.accessibility.snapshot()).text`,
+  `await page.click('ax-3')`, etc. One tool, all of `Page`.
 - **`bash(cmd)`** — `subprocess` with a 30s timeout; returns stdout/stderr/exit.
 
 No third tool. Ever (roadmap pitfall).
@@ -124,7 +120,7 @@ class ChatModel(Protocol):
 ```
 
 - `OpenRouterModel` — OpenAI-compatible `/chat/completions` (one endpoint, many
-  models). The only live provider for now; others reachable through it later.
+  models). Other providers are in `harness/callisto/models/`.
 - `FakeModel` — returns a scripted sequence of tool calls / final text, so the
   entire loop (including recovery) is unit-tested offline with zero API cost.
 
@@ -133,10 +129,6 @@ class ChatModel(Protocol):
 ```
 while not done and steps < max_steps:
     resp = await model.chat(history, tools)
-    assert len(resp.tool_calls) <= 1, (
-        f"Model returned {len(resp.tool_calls)} tool calls; "
-        "single-action discipline violated"
-    )
     if resp.tool_calls:
         call = resp.tool_calls[0]          # single-action discipline
         result = await execute(call)        # extra calls rejected, not run
@@ -149,8 +141,7 @@ while not done and steps < max_steps:
 
 ### Single-action discipline
 If the model emits multiple tool calls, only the first executes; the rest get a
-result telling it to take one action per turn. The assertion in the loop fires
-loudly in dev/CI to catch model regressions when swapping providers. 
+result telling it to take one action per turn.
 
 ### Recovery hooks
 - **Tool error** → re-snapshot, return "action failed; here is the new state."
@@ -160,10 +151,10 @@ loudly in dev/CI to catch model regressions when swapping providers.
   known state; attempt one Chrome restart (see §Sidecar watchdog).
 
 ### `/ask`
-A decorator that pauses for confirmation before a destructive action (submit,
+A prompt that pauses for confirmation before a destructive action (submit,
 purchase, send). Off by the model's say-so is not enough — the human confirms.
-The `@requires_approval` decorator is applied at the tool registration site, not
-at call time, so the loop can check it before dispatching.
+The rules are in `harness/callisto/approvals.py`; the loop checks them before
+dispatching.
 
 ## Sidecar watchdog and restart
 
@@ -185,8 +176,7 @@ The restart logic lives in `sidecar_client.py`, not in `loop.py`. The loop sees
 
 Long-running tasks will exceed the model's context window. A `compaction.py`
 stub is included from day one: it truncates history to fit within a token budget
-using a simple keep-last-N-turns algorithm. Richer compaction (semantic
-summarisation) is Phase 4 work.
+using a simple keep-last-N-turns algorithm. RFC 0004 adds summarisation.
 
 ## Audit log
 

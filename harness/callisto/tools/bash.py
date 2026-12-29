@@ -79,5 +79,5 @@ async def bash(cmd: str, session_dir: str = "") -> dict[str, Any]:
     return {
         "stdout": stdout_b.decode(errors="replace"),
         "stderr": stderr_b.decode(errors="replace"),
-        "exit_code": proc.returncode if proc.returncode is not None else 0,
+        "exit_code": proc.returncode,
     }

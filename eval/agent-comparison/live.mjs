@@ -2,7 +2,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { execFile as execFileCallback } from 'node:child_process'
 import { promisify } from 'node:util'
-import { performance } from 'node:perf_hooks'
 import { chromium } from '../../packages/mini/node_modules/playwright-core/index.mjs'
 import { Mini, Page } from '../../packages/mini/dist/index.js'
 
@@ -45,9 +44,9 @@ async function bexec(code){
 }
 async function initialize(){
  const pages={}
- if(engines.includes('mini')) {mini=await Mini.launch({headless:true,chromePath:process.env.CHROME_PATH,chromeFlags:args});const page=new Page(mini);pages.mini={goto:u=>page.goto(u,{timeout:15000,waitUntil:'domcontentloaded'}),snapshot:async()=>(await page.accessibility.snapshot()).text,click: name=>page.getByRole('link',{name,exact:true}).click(),eval:fn=>page.evaluate(fn),url:()=>page.url()}}
- if(engines.includes('playwright')) {browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args});const ctx=await browser.newContext({viewport:{width:1440,height:900}});const p=await ctx.newPage();p.setDefaultTimeout(3000);pages.playwright={goto:u=>p.goto(u,{waitUntil:'domcontentloaded',timeout:15000}),snapshot:()=>p.locator('body').ariaSnapshot({timeout:10000}),click:name=>p.getByRole('link',{name,exact:true}).click({timeout:3000}),eval:fn=>p.evaluate(fn),url:()=>p.url()}}
- if(engines.includes('browse')) {previousSession=(await execFile('browse',['session','current'])).stdout.trim();browseSession=`callisto-live-${Date.now()}`; const origins=[...permitted].join(',');await execFile('browse',['session','new',browseSession,'--allow-origin',origins]);pages.browse={goto:u=>bexec(`await page.goto(${JSON.stringify(u)},{waitUntil:'domcontentloaded',timeout:15000}); return null`),snapshot:()=>bexec('return await snapshot()'),click:name=>bexec(`await page.getByRole('link',{name:${JSON.stringify(name)},exact:true}).click({timeout:3000}); return null`),eval:fn=>bexec(`return await page.evaluate(${fn.toString()})`),url:()=>bexec('return page.url()')}}
+ if(engines.includes('mini')) {mini=await Mini.launch({headless:true,chromePath:process.env.CHROME_PATH,chromeFlags:args});const page=new Page(mini);pages.mini={goto:u=>page.goto(u,{timeout:15000,waitUntil:'domcontentloaded'}),snapshot:async()=>(await page.accessibility.snapshot()).text,click: name=>page.getByRole('link',{name,exact:true}).click(),eval:fn=>page.evaluate(fn)}}
+ if(engines.includes('playwright')) {browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args});const ctx=await browser.newContext({viewport:{width:1440,height:900}});const p=await ctx.newPage();p.setDefaultTimeout(3000);pages.playwright={goto:u=>p.goto(u,{waitUntil:'domcontentloaded',timeout:15000}),snapshot:()=>p.locator('body').ariaSnapshot({timeout:10000}),click:name=>p.getByRole('link',{name,exact:true}).click({timeout:3000}),eval:fn=>p.evaluate(fn)}}
+ if(engines.includes('browse')) {previousSession=(await execFile('browse',['session','current'])).stdout.trim();browseSession=`callisto-live-${Date.now()}`; const origins=[...permitted].join(',');await execFile('browse',['session','new',browseSession,'--allow-origin',origins]);pages.browse={goto:u=>bexec(`await page.goto(${JSON.stringify(u)},{waitUntil:'domcontentloaded',timeout:15000}); return null`),snapshot:()=>bexec('return await snapshot()'),click:name=>bexec(`await page.getByRole('link',{name:${JSON.stringify(name)},exact:true}).click({timeout:3000}); return null`),eval:fn=>bexec(`return await page.evaluate(${fn.toString()})`)}}
  return pages
 }
 async function safeClick(page,name){
@@ -96,7 +95,6 @@ try{
   for(const engine of ordered){const result=await run(engine,pages[engine],task);results.push(result);await save();process.stderr.write(`${engine} ${task.id}: ${result.success?'PASS':'FAIL'}${result.error?' ('+result.error.slice(0,120)+')':''}\n`)}
  }
 }finally{
- await save().catch(()=>undefined)
  if(browser)await browser.close()
  if(mini)await mini.close()
  if(browseSession){await execFile('browse',['session','delete',browseSession]).catch(()=>undefined);if(previousSession&&previousSession!=='none')await execFile('browse',['session','use',previousSession]).catch(()=>undefined)}

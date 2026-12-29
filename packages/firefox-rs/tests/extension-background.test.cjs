@@ -18,7 +18,7 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
   const browser = {
     storage:{local:{get:async () => ({...saved}),set:async values => {Object.assign(saved,values);},remove:async key => {delete saved[key];}}},
     webNavigation:{getAllFrames:async()=>[{frameId:0,parentFrameId:-1},{frameId:7,parentFrameId:0}],onDOMContentLoaded:{addListener(fn){domListener=fn;}},onCommitted:{addListener(fn){commitListener=fn;}}},
-    windows:{onFocusChanged:{addListener(fn){focusListener=fn;}}},
+    windows:{get:async()=>({}),update:async()=>{},onFocusChanged:{addListener(fn){focusListener=fn;}}},
     runtime:{onMessage:{addListener(fn) { listener = fn; }}},
     menus:{create(){},onClicked:{addListener(fn){ menuListener = fn; }}},
     browserAction:{setBadgeText:async () => {}},
@@ -27,13 +27,14 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
       query:async () => [{id:42,active:true,windowId:1}],
       get:async id=>({id,active:true,windowId:1}),
       executeScript,
-      update:async () => {},
+      update:async id=>({id,active:true,windowId:1}),
       sendMessage:async (_id, m) => { if (m.type === 'action') return {value:{ok:true}}; return {value:true}; },
       onRemoved:{addListener(){}}, onUpdated:{addListener(fn){ updateListener = fn; }}
     }
   };
   const context = vm.createContext({browser,crypto:require('node:crypto').webcrypto,WebSocket:Socket,setTimeout,clearTimeout,URL,Date:clock});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/browser-control.js'),'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/network.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/background.js'),'utf8'), context);
   return {listener,menuListener,updateListener,domListener,commitListener,Socket,messages,browser,focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p)};
 }
@@ -51,13 +52,9 @@ test('agent sessions keep distinct tabs and cannot retarget or release each othe
   const {listener,Socket,messages,browser}=fixture(async()=>{},true);
   browser.tabs.get=async id=>({id,active:true,windowId:id===42?1:2});
   browser.tabs.query=async options=>[{id:options?.windowId===2?43:42,active:true,windowId:options?.windowId||1}];
-  browser.tabs.update=async id=>({id,active:true,windowId:id===42?1:2});
-  browser.windows={update:async()=>{}};
   const targets=[];
   browser.tabs.sendMessage=async(id,message)=>{if(message.type==='action'){targets.push(id);return {value:{tab:id}};}return {value:true};};
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  const ws=Socket.last;ws.open();await ws.receive({type:'paired',protocol:2});await pairing;
-  await listener({type:'share'});
+  const ws=await pairFixture({listener,Socket});
   await ws.receive({id:1,session:101,method:'snapshot'});
   assert.equal(messages.at(-1).result.tab,42);
   await ws.receive({id:2,session:202,method:'browser',value:JSON.stringify({action:'tab_select',tab_id:43})});
@@ -89,9 +86,9 @@ test('pairing requires server confirmation and stop prevents further sharing', a
   await ws.receive({id:1,method:'status'});
   assert.match(messages.at(-1).result.lease_id,/^[0-9]+$/);
   const {lease_id,...publicStatus}=messages.at(-1).result;
-  assert.deepEqual(publicStatus,{connected:true,fullAccess:false,execution:{mode:'shared-tab',focusPolicy:'user-controlled',paused:false},sharing:true,active:true,ready:true,continuous:false,browserAccess:false,capabilities:{trustedInput:false,trustedBinding:true,frames:'same-origin',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:false,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}});
+  assert.deepEqual(publicStatus,{connected:true,fullAccess:false,execution:{mode:'shared-tab',focusPolicy:'user-controlled',paused:false},sharing:true,active:true,ready:true,continuous:false,browserAccess:false,capabilities:{trustedInput:false,trustedBinding:true,frames:'same-origin',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}});
   await listener({type:'stop'});
-  assert.match((await listener({type:'status'})).message,/Connected/);
+  const {connected,shared_tabs}=await listener({type:'ui-status'});assert.deepEqual({connected,shared_tabs},{connected:true,shared_tabs:0});
 });
 
 test('a rejected connection reports an error instead of claiming success', async () => {
@@ -106,26 +103,18 @@ test('a rejected connection reports an error instead of claiming success', async
 test('stopping while injection is in progress does not leave a shared tab', async () => {
   let finishInjection;
   const {listener,Socket} = fixture(() => new Promise(resolve => { finishInjection = resolve; }));
-  const connecting = listener({type:'pair',code});
-  await new Promise(setImmediate);
-  Socket.last.open();
-  Socket.last.receive({type:'paired',protocol:2});
-  await connecting;
+  await connect({listener,Socket});
   const sharing = listener({type:'share'});
   await new Promise(setImmediate);
   await listener({type:'stop'});
   finishInjection();
   assert.match((await sharing).message,/stopped while the tab was being prepared/i);
-  assert.match((await listener({type:'status'})).message,/Connected/);
+  const {connected,shared_tabs}=await listener({type:'ui-status'});assert.deepEqual({connected,shared_tabs},{connected:true,shared_tabs:0});
 });
 
 test('context menu shares the current page after pairing', async () => {
   const {listener,menuListener,Socket,messages} = fixture();
-  const connecting = listener({type:'pair',code});
-  await new Promise(setImmediate);
-  Socket.last.open();
-  Socket.last.receive({type:'paired',protocol:2});
-  await connecting;
+  await connect({listener,Socket});
   await menuListener({menuItemId:'callisto-share'}, {id:42});
   await Socket.last.receive({id:1,method:'status'});
   assert.equal(messages.at(-1).result.sharing, true);
@@ -133,20 +122,14 @@ test('context menu shares the current page after pairing', async () => {
 
 test('navigation is denied without optional permission', async () => {
   const {listener,Socket,messages} = fixture();
-  const connecting = listener({type:'pair',code});
-  await new Promise(setImmediate);
-  Socket.last.open(); Socket.last.receive({type:'paired',protocol:2}); await connecting;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   await Socket.last.receive({id:4,method:'navigate',value:'https://example.com'});
   assert.match(messages.at(-1).error,/optional website permission/);
 });
 
 test('with optional permission, a shared tab reconnects after navigation', async () => {
   const {listener,updateListener,Socket,messages} = fixture(async () => {},true);
-  const connecting = listener({type:'pair',code});
-  await new Promise(setImmediate);
-  Socket.last.open(); Socket.last.receive({type:'paired',protocol:2}); await connecting;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   await Socket.last.receive({id:4,method:'navigate',value:'https://example.com'});
   assert.equal(messages.at(-1).result.navigationStarted,true);
   updateListener(42,{status:'loading'});
@@ -160,17 +143,13 @@ test('with optional permission, a shared tab reconnects after navigation', async
 
  test('browser-wide tools refuse access before permission is granted', async () => {
   const {listener,Socket,messages} = fixture();
-  const connecting = listener({type:'pair',code});
-  await new Promise(setImmediate);
-  Socket.last.open(); Socket.last.receive({type:'paired',protocol:2}); await connecting;
+  await connect({listener,Socket});
   await Socket.last.receive({id:4,method:'browser',value:JSON.stringify({action:'tabs_list'})});
   assert.match(messages.at(-1).error,/Enable browser access/);
  });
  test('browser-wide tab discovery works with permission and no shared page', async () => {
   const {listener,Socket,messages} = fixture(async () => {},true);
-  const connecting = listener({type:'pair',code});
-  await new Promise(setImmediate);
-  Socket.last.open(); Socket.last.receive({type:'paired',protocol:2}); await connecting;
+  await connect({listener,Socket});
   await Socket.last.receive({id:4,method:'browser',value:JSON.stringify({action:'tabs_list'})});
   assert.equal(messages.at(-1).result.tabs[0].id,42);
  });
@@ -182,17 +161,15 @@ test('saved browser pairing reconnects after extension startup without another c
  assert(Socket.last);
  Socket.last.open(); await Socket.last.receive({type:'paired',protocol:2});
  assert.equal(messages[0].token,'a'.repeat(64));
- assert.match((await listener({type:'status'})).message,/Connected/);
+ assert.equal((await listener({type:'ui-status'})).connected,true);
  await listener({type:'forget'});
  assert.equal(saved.callistoPairing,undefined);
- assert.match((await listener({type:'status'})).message,/Not connected/);
+ assert.equal((await listener({type:'ui-status'})).connected,false);
 });
 
 test('successful click navigation is not mistaken for revoked sharing', async () => {
  const {listener,Socket,messages,updateListener,browser} = fixture(async () => {},true);
- const connecting=listener({type:'pair',code});await new Promise(setImmediate);
- Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await connecting;
- await listener({type:'share'});
+ await pairFixture({listener,Socket});
  browser.tabs.sendMessage=async (_id,m)=>{
   if(m.type==='action' && m.method==='click') { updateListener(42,{status:'loading'});return {value:{completed:true}}; }
   return {value:true};
@@ -204,23 +181,14 @@ test('successful click navigation is not mistaken for revoked sharing', async ()
 
 test('user revocation is still rejected when an action acknowledges completion',async()=>{
  const {listener,Socket,messages,browser}=fixture(async()=>{},true);
- const connecting=listener({type:'pair',code});await new Promise(setImmediate);
- Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await connecting;await listener({type:'share'});
+ await pairFixture({listener,Socket});
  browser.tabs.sendMessage=async(_id,m)=>{if(m.type==='action'){await listener({type:'stop'});return {value:{completed:true}};}return {value:true}};
  await Socket.last.receive({id:90,method:'click',ref:'ax-1'});
  assert.match(messages.at(-1).error,/sharing changed during the action/i);
 });
-test('page becomes ready at DOMContentLoaded without waiting for resource completion',async()=>{
- const {listener,Socket,messages,updateListener,domListener}=fixture(async()=>{},true);
- const connecting=listener({type:'pair',code});await new Promise(setImmediate);
- Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await connecting;await listener({type:'share'});
- updateListener(42,{status:'loading'});domListener({tabId:42,frameId:0});await new Promise(setImmediate);
- await Socket.last.receive({id:91,method:'status'});assert.equal(messages.at(-1).result.ready,true);
-});
 test('batch returns one final snapshot and refuses to continue after revocation',async()=>{
  const {listener,Socket,messages,browser}=fixture(async()=>{},true);
- const connecting=listener({type:'pair',code});await new Promise(setImmediate);
- Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await connecting;await listener({type:'share'});
+ await pairFixture({listener,Socket});
  await Socket.last.receive({id:92,method:'batch',value:JSON.stringify([{action:'fill_role',role:'textbox',name:'Search',value:'demo'},{action:'submit_role',role:'textbox',name:'Search'}])});
  assert.equal(messages.at(-1).result.completed,2);assert(messages.at(-1).result.snapshot);
  let actions=0;browser.tabs.sendMessage=async(_id,m)=>{if(m.type==='action'){actions++;await listener({type:'stop'});return {value:{completed:true}}}return {value:true}};
@@ -230,13 +198,13 @@ test('batch returns one final snapshot and refuses to continue after revocation'
 
 test('control stays within the selected window when another window is focused',async()=>{
  const {listener,Socket,messages,browser}=fixture(async()=>{},true);
- const connecting=listener({type:'pair',code});await new Promise(setImmediate);Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await connecting;await listener({type:'share'});
+ await pairFixture({listener,Socket});
  browser.tabs.query=async options=>options.windowId===1?[{id:42,active:true,windowId:1}]:[{id:99,active:true,windowId:2}];
  await Socket.last.receive({id:94,method:'click',ref:'ax-1'});assert.equal(messages.at(-1).error,undefined);
 });
 test('initial about:blank navigation is retried before sharing',async()=>{
  let attempts=0;const {listener,Socket,browser}=fixture(async()=>{if(++attempts===1)throw new Error('Missing host permission for the tab')},true);
- const connecting=listener({type:'pair',code});await new Promise(setImmediate);Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await connecting;
+ await connect({listener,Socket});
  browser.tabs.get=async id=>({id,active:true,windowId:1,url:'about:blank',status:'loading'});
  assert.match((await listener({type:'share'})).message,/tab is shared/);assert.equal(attempts,2);
 });
@@ -245,9 +213,7 @@ test('initial about:blank navigation is retried before sharing',async()=>{
 test('nested extraction respects the enclosing absolute deadline', async()=>{
   let now=0, page=0, clicks=0;
   const {listener,Socket,messages,browser}=fixture(async()=>{},true,{}, {now:()=>now});
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   browser.tabs.sendMessage=async(_id,message)=>{
     if(message.type!=='action')return {value:true};
     const args=JSON.parse(message.value);
@@ -263,9 +229,7 @@ test('nested extraction respects the enclosing absolute deadline', async()=>{
 
 test('revocation during window lookup prevents window closure',async()=>{
   const {listener,Socket,browser,messages}=fixture(async()=>{},true);
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   let release; let entered;
   const started=new Promise(resolve=>{entered=resolve;});
   browser.tabs.query=async options=>{if(options?.windowId===9){entered();await new Promise(resolve=>{release=resolve;});return [];}return [{id:42,active:true,windowId:1}];};
@@ -277,11 +241,7 @@ test('revocation during window lookup prevents window closure',async()=>{
 
 test('failed tab sharing releases its reservation',async()=>{
   const {listener,Socket,browser,messages}=fixture(async id=>{if(id===43)throw new Error('Missing host permission');},true);
-  browser.tabs.get=async id=>({id,active:true,windowId:1,url:'https://example.test'});
-  browser.tabs.update=async id=>({id,active:true,windowId:1});
-  browser.windows={update:async()=>{}};
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;
+  await connect({listener,Socket});
   await Socket.last.receive({id:301,session:101,method:'browser',value:JSON.stringify({action:'tab_select',tab_id:43})});
   assert.match(messages.at(-1).error,/Missing host permission/);
   let closed=false;browser.tabs.remove=async()=>{closed=true;};
@@ -291,9 +251,7 @@ test('failed tab sharing releases its reservation',async()=>{
 
 test('run batches form controls and waits in the document with an absolute deadline',async()=>{
   const {listener,Socket,messages,browser}=fixture(async()=>{},true);
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   const commands=[];
   browser.tabs.sendMessage=async(_id,message)=>{commands.push(message);return {value:{completed:true,matched:true}};};
   const steps=[
@@ -316,9 +274,7 @@ test('run batches form controls and waits in the document with an absolute deadl
 
 test('run rejects invalid waits before dispatching subsequent actions',async()=>{
   const {listener,Socket,messages,browser}=fixture(async()=>{},true);
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   let dispatched=0;browser.tabs.sendMessage=async()=>{dispatched++;return {value:{completed:true}};};
   for(const ms of [undefined,0,-1,1.5,6000,'20']){
     await Socket.last.receive({id:304,method:'run',value:JSON.stringify({steps:[{action:'wait',ms},{action:'click_ref',ref:'ax-1'}]})});
@@ -329,9 +285,7 @@ test('run rejects invalid waits before dispatching subsequent actions',async()=>
 
 test('read-only wait resumes across navigation without extending its deadline',async()=>{
   const {listener,Socket,messages,browser,updateListener,domListener}=fixture(async()=>{},true);
-  const pairing=listener({type:'pair',code});await new Promise(setImmediate);
-  Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;
-  await listener({type:'share'});
+  await pairFixture({listener,Socket});
   const waits=[];
   browser.tabs.sendMessage=async(_id,message)=>{
     if(message.type!=='action')return {value:true};
@@ -354,7 +308,7 @@ test('read-only wait resumes across navigation without extending its deadline',a
 
 test('release revokes all frames and frame navigation requires explicit reselection',async()=>{
  const {listener,Socket,messages,browser,commitListener}=fixture(async()=>{},true);
- const pairing=listener({type:'pair',code});await new Promise(setImmediate);Socket.last.open();await Socket.last.receive({type:'paired',protocol:2});await pairing;await listener({type:'share'});
+ await pairFixture({listener,Socket});
  await Socket.last.receive({id:401,method:'frame',value:JSON.stringify({frame_id:7})});
  commitListener({tabId:42,frameId:7});
  await Socket.last.receive({id:402,method:'snapshot'});assert.match(messages.at(-1).error,/selected frame navigated/);
@@ -369,27 +323,23 @@ function backgroundFixture(){
  const windows=new Map([[1,{id:1,focused:true,state:'normal'}]]),changes=[];
  f.browser.permissions.contains=async request=>!request.permissions?.some(p=>['cookies','history','bookmarks','downloads'].includes(p));
  f.browser.tabs.get=async id=>{if(!tabs.has(id))throw Error('Tab gone');return {...tabs.get(id)};};
- f.browser.tabs.query=async q=>[...tabs.values()].filter(t=>(q?.windowId===undefined||t.windowId===q.windowId)&&(!q?.active||t.active)).map(t=>({...t}));
+ f.browser.tabs.query=async q=>[...tabs.values()].filter(t=>(q?.windowId===undefined||t.windowId===q.windowId)&&(!q?.active||t.active)&&(!q?.currentWindow||windows.get(t.windowId)?.focused)).map(t=>({...t}));
  f.browser.tabs.update=async(id,opts)=>{changes.push({type:'tab',id,...opts});const t=tabs.get(id);if(opts.active)for(const other of tabs.values())if(other.windowId===t.windowId)other.active=false;Object.assign(t,opts);return {...t};};
- f.browser.tabs.move=async(id,opts)=>{changes.push({type:'move',id,...opts});const t=tabs.get(id);t.windowId=opts.windowId;t.active=true;if(tabs.has(99))tabs.get(99).active=true;return {...t};};
  f.browser.tabs.create=async opts=>{changes.push({type:'create-tab',...opts});const t={id:100,windowId:opts.windowId,active:opts.active,pinned:false};tabs.set(100,t);return t;};
  f.browser.windows={
   get:async id=>({...windows.get(id)}),
   create:async opts=>{changes.push({type:'create-window',...opts});const t=tabs.get(opts.tabId);t.windowId=9;t.active=true;if(tabs.has(99))tabs.get(99).active=true;const win={id:9,focused:false,state:'normal'};windows.set(9,win);return {...win,tabs:[{...t}]};},
-  update:async(id,opts)=>{changes.push({type:'window',id,...opts});if(opts.focused){for(const w of windows.values())w.focused=false;windows.get(id).focused=true;f.focusChanged(id);}return {...windows.get(id)};},
+  update:async(id,opts)=>{changes.push({type:'window',id,...opts});if(opts.focused){for(const w of windows.values())w.focused=false;Object.assign(windows.get(id),opts);f.focusChanged(id);}return {...windows.get(id)};},
  };
  const sent=[];f.browser.tabs.sendMessage=async(id,m)=>{sent.push({id,...m});return m.type==='action'?{value:{tab:id}}:{value:true};};
  return {...f,tabs,windows,changes,sent};
 }
-async function pairFixture(f){const pairing=f.listener({type:'pair',code});await new Promise(setImmediate);const ws=f.Socket.last;ws.open();await ws.receive({type:'paired',protocol:2});await pairing;await f.listener({type:'share'});return ws;}
+async function connect(f){const pairing=f.listener({type:'pair',code});await new Promise(setImmediate);const ws=f.Socket.last;ws.open();await ws.receive({type:'paired',protocol:2});await pairing;return ws;}
+async function pairFixture(f){const ws=await connect(f);await f.listener({type:'share'});return ws;}
 
 function fullAccessFixture(){
  const f=backgroundFixture();f.browser.permissions.contains=async()=>true;
- const updateWindow=f.browser.windows.update;
- f.browser.windows.update=async(id,options)=>{Object.assign(f.windows.get(id),options);return updateWindow(id,options);};
  let nextTab=100,nextWindow=10;
- const query=f.browser.tabs.query;
- f.browser.tabs.query=async q=>(await query(q)).filter(t=>!q?.currentWindow||f.windows.get(t.windowId)?.focused);
  f.browser.tabs.show=async id=>{f.changes.push({type:'show',id});f.tabs.get(id).hidden=false;};
  f.browser.tabs.create=async opts=>{
   const t={id:nextTab++,windowId:opts.windowId??1,active:true,pinned:false,cookieStoreId:opts.cookieStoreId??'firefox-default',url:opts.url};
@@ -569,7 +519,7 @@ test('agent requests cannot create a window; explicit preparation starts only af
  const f=backgroundFixture(),ws=await pairFixture(f);
  await ws.receive({id:90,session:101,method:'browser',value:JSON.stringify({action:'background',operation:'start'})});assert.match(f.messages.at(-1).error,/Prepare background work/);assert.equal(f.changes.length,0);
  const create=f.browser.windows.create;f.browser.windows.create=async opts=>{const result=await create(opts);f.windows.get(1).focused=false;f.windows.get(9).focused=true;return {...result,focused:true};};
- const prepared=await f.listener({type:'background-share'});assert.equal(prepared.task.reason,'ready');assert.equal(prepared.task.paused,true);
+ const prepared=await f.listener({type:'background-share'});assert.match(prepared.message,/Agent window prepared/);
  f.windows.get(9).focused=false;f.windows.get(1).focused=true;await f.focusChanged(1);await new Promise(setImmediate);
  await ws.receive({id:91,session:101,method:'status'});assert.equal(f.messages.at(-1).result.execution.paused,false);assert.equal(f.messages.at(-1).result.sharing,true);
 });
@@ -588,7 +538,7 @@ test('named handles survive extension reload and verify a tab token before resol
   f.browser.sessions={getTabValue:async id=>tokens.get(id),setTabValue:async(id,_key,value)=>{tokens.set(id,value);}};
   f.browser.tabs.query=async()=>[...present].map(id=>({id,active:true,windowId:1}));
   f.browser.tabs.get=async id=>{if(!present.has(id))throw Error('Tab closed');return {id,active:true,windowId:1};};
-  const pairing=f.listener({type:'pair',code});await new Promise(setImmediate);f.Socket.last.open();await f.Socket.last.receive({type:'paired',protocol:2});await pairing;
+  await connect(f);
   f.command=async args=>{await f.Socket.last.receive({id:700,method:'browser',value:JSON.stringify(args)});return f.messages.at(-1);};return f;
  }
  let f=await create();

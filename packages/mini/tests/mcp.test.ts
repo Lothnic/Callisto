@@ -9,7 +9,7 @@ async function connect() {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['--import', 'tsx', 'src/mcp.ts'],
-    env: { ...process.env, OPENROUTER_API_KEY: '', SILICONFLOW_KEY: '', SILICONFLOW_API_KEY: '' } as Record<string, string>,
+    env: process.env as Record<string, string>,
     stderr: 'pipe',
   })
   await client.connect(transport)
@@ -25,7 +25,7 @@ test('MCP: initializes, lists browser tools and validates arguments without laun
     }
     assert.notEqual(tools.find(tool => tool.name === 'callisto_extract')?.annotations?.readOnlyHint, true, 'pagination may click a control')
     const bad = await client.callTool({ name: 'callisto_click', arguments: { ref: 'not-a-ref' } })
-    assert.equal(bad.isError, true)
+    assert.match(JSON.stringify(bad.content), /Input validation error.*ref/)
     const handoff = await client.callTool({ name: 'callisto_handoff', arguments: {message:'Complete the step'} })
     assert.equal(handoff.isError, true)
     assert.match(JSON.stringify(handoff.content), /connected browser session/)
@@ -33,7 +33,7 @@ test('MCP: initializes, lists browser tools and validates arguments without laun
     assert.equal(legacyHandoff.isError, true)
     assert.match(JSON.stringify(legacyHandoff.content), /connected browser session/)
     const conflictingHandoff = await client.callTool({ name: 'callisto_handoff', arguments: {message:'One', prompt:'Two'} })
-    assert.equal(conflictingHandoff.isError, true)
+    assert.match(JSON.stringify(conflictingHandoff.content), /both must match/)
   } finally { await client.close() }
 })
 

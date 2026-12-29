@@ -56,10 +56,6 @@ class SidecarClient:
         self._reader_task: asyncio.Task[None] | None = None
         self._watchdog_task: asyncio.Task[None] | None = None
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     async def start(self) -> None:
         """Spawn callisto-sidecar from $PATH."""
         if not shutil.which(SIDECAR_BIN):
@@ -85,15 +81,13 @@ class SidecarClient:
         self,
         method: str,
         params: dict[str, Any],
-        *,
-        timeout: float = CALL_TIMEOUT,
     ) -> dict[str, Any]:
         """
         Send a JSON-RPC request and await the response.
 
         Raises:
             SidecarDead    — process has exited
-            SidecarTimeout — no response within `timeout` seconds
+            SidecarTimeout — no response within CALL_TIMEOUT seconds
             SidecarError   — sidecar returned { ok: false, error: "..." }
         """
         if method == "launch":
@@ -112,10 +106,10 @@ class SidecarClient:
         await self._process.stdin.drain()
 
         try:
-            return await asyncio.wait_for(future, timeout=timeout)
+            return await asyncio.wait_for(future, timeout=CALL_TIMEOUT)
         except asyncio.TimeoutError:
             self._pending.pop(call_id, None)
-            raise SidecarTimeout(f"call '{method}' exceeded {timeout}s")
+            raise SidecarTimeout(f"call '{method}' exceeded {CALL_TIMEOUT}s")
 
     def _cancel_tasks(self) -> list[asyncio.Task[None]]:
         tasks: list[asyncio.Task[None]] = []
@@ -137,9 +131,6 @@ class SidecarClient:
         if proc is not None:
             # Close stdin first so the sidecar sees EOF and exits cleanly.
             if proc.stdin and not proc.stdin.is_closing():
-                with contextlib.suppress(Exception):
-                    proc.stdin.write_eof()
-                    await proc.stdin.drain()
                 with contextlib.suppress(Exception):
                     proc.stdin.close()
                     await proc.stdin.wait_closed()
@@ -167,10 +158,6 @@ class SidecarClient:
         for task in self._cancel_tasks():
             with contextlib.suppress(asyncio.CancelledError, asyncio.TimeoutError):
                 await asyncio.wait_for(task, timeout=1)
-
-    # ------------------------------------------------------------------
-    # Internal tasks
-    # ------------------------------------------------------------------
 
     async def _reader(self) -> None:
         """Reads stdout line by line, correlates responses by id."""
@@ -225,8 +212,6 @@ class SidecarClient:
         Attempt one-shot Chrome restart (RFC 0003 §Sidecar watchdog).
         Called by the loop when SidecarDead is caught mid-task.
         """
-        if not hasattr(self, "_launch_params"):
-            raise SidecarDead("cannot restart sidecar — was never launched")
         if self._restart_budget <= 0:
             raise SidecarDead("sidecar restart budget exhausted — giving up")
         self._restart_budget -= 1
@@ -251,8 +236,6 @@ class SidecarClient:
         Uses a separate budget from maybe_restart() so browser-only re-launches
         don't consume the sidecar crash recovery budget.
         """
-        if not hasattr(self, "_launch_params"):
-            raise SidecarDead("cannot re-launch browser — was never launched")
         if self._relaunch_budget <= 0:
             raise SidecarDead("browser re-launch budget exhausted")
         self._relaunch_budget -= 1

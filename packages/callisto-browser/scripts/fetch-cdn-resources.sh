@@ -11,8 +11,7 @@ TMP="${TMPDIR:-/tmp}/browseros-cdn-resources"
 ARCH="${1:-linux-x64}"  # linux-x64 | linux-arm64 | …
 
 case "$ARCH" in
-  linux-x64) OS_ARCH_KEY=linux-x64; CLAW_KEY=linux-x64 ;;
-  linux-arm64) OS_ARCH_KEY=linux-arm64; CLAW_KEY=linux-arm64 ;;
+  linux-x64|linux-arm64) ;;
   *) echo "usage: $0 [linux-x64|linux-arm64]" >&2; exit 1 ;;
 esac
 
@@ -40,10 +39,10 @@ print('  extracted → $dest')
 "
 }
 
-extract "artifacts/server/latest/browseros-server-resources-${OS_ARCH_KEY}.zip" \
-  "$WORK/resources/binaries/browseros_server/${OS_ARCH_KEY}"
-extract "claw-server/prod-resources/latest/browseros-claw-server-resources-${CLAW_KEY}.zip" \
-  "$WORK/resources/binaries/browseros_claw_server/${CLAW_KEY}"
+extract "artifacts/server/latest/browseros-server-resources-${ARCH}.zip" \
+  "$WORK/resources/binaries/browseros_server/${ARCH}"
+extract "claw-server/prod-resources/latest/browseros-claw-server-resources-${ARCH}.zip" \
+  "$WORK/resources/binaries/browseros_claw_server/${ARCH}"
 extract "claw-onboard/prod-resources/latest/browseros-claw-onboard-resources.zip" \
   "$WORK/resources/binaries/browseros_claw_onboard"
 

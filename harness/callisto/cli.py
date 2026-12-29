@@ -1,4 +1,4 @@
-"""cli.py — `callisto run "task"` and `callisto creds` entry points."""
+"""cli.py — `callisto run-task "task"` and `callisto creds` entry points."""
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +9,7 @@ from typing import Any
 
 import click
 
+from .auth import keychain
 from .budget import BudgetExceededError, BudgetTracker
 from .loop import run
 from .memory import MemoryStore
@@ -28,10 +29,6 @@ def cli(debug: bool) -> None:
         stream=sys.stderr,
     )
 
-
-# ---------------------------------------------------------------------------
-# callisto run
-# ---------------------------------------------------------------------------
 
 @cli.command()
 @click.argument("task")
@@ -201,7 +198,7 @@ async def _run_async(
             ),
         })
 
-        result = await run(
+        await run(
             task=task,
             model=model,
             client=client,
@@ -214,8 +211,6 @@ async def _run_async(
             progress_callback=progress,
             verbose=verbose,
         )
-        # Final answer already printed by ProgressPrinter; keep exit code clean.
-        _ = result
 
         if keep_open:
             await asyncio.to_thread(
@@ -247,10 +242,6 @@ async def _run_async(
                 pass
 
 
-# ---------------------------------------------------------------------------
-# callisto creds
-# ---------------------------------------------------------------------------
-
 @cli.group()
 def creds() -> None:
     """Manage credentials in the OS keychain."""
@@ -260,8 +251,6 @@ def creds() -> None:
 @click.argument("credential_id")
 def creds_add(credential_id: str) -> None:
     """Add a credential to the keychain (prompts for the secret)."""
-    from .auth import keychain
-
     secret = getpass.getpass(f"Enter secret for '{credential_id}': ")
     if not secret:
         click.echo("Empty secret — aborting.", err=True)
@@ -274,8 +263,6 @@ def creds_add(credential_id: str) -> None:
 @creds.command("list")
 def creds_list() -> None:
     """List all stored credential IDs."""
-    from .auth import keychain
-
     ids = keychain.list_ids()
     if not ids:
         click.echo("No credentials stored.")
@@ -288,8 +275,6 @@ def creds_list() -> None:
 @click.argument("credential_id")
 def creds_remove(credential_id: str) -> None:
     """Remove a credential from the keychain."""
-    from .auth import keychain
-
     try:
         keychain.delete(credential_id)
         click.echo(f"Credential '{credential_id}' removed.")
@@ -297,10 +282,6 @@ def creds_remove(credential_id: str) -> None:
         click.echo(f"Failed to remove '{credential_id}': {exc}", err=True)
         sys.exit(1)
 
-
-# ---------------------------------------------------------------------------
-# callisto chat
-# ---------------------------------------------------------------------------
 
 @cli.command()
 @click.option("--provider", type=click.Choice(["openrouter", "groq", "ollama", "siliconflow", "generalcompute"]), default="siliconflow", show_default=True,

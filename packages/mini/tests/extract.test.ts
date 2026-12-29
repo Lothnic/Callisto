@@ -9,10 +9,6 @@ const enabled = Boolean(process.env.CALLISTO_SMOKE)
 function fixtureServer() {
   return createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    if (url.pathname !== '/grid') {
-      res.writeHead(404).end()
-      return
-    }
     const page = Number(url.searchParams.get('page') ?? '1')
     const rows = Array.from({ length: 3 }, (_, index) => {
       const id = (page - 1) * 3 + index + 1

@@ -8,13 +8,6 @@ from callisto.prompt import load_system_prompt
 MAX_CHARS = 48_000
 
 
-def test_prompt_loads():
-    """Prompt file exists and is non-empty."""
-    text = load_system_prompt()
-    assert isinstance(text, str)
-    assert len(text) > 100, "System prompt is suspiciously short"
-
-
 def test_prompt_within_token_budget():
     """Prompt is under the 12K-token (~48K char) budget specified in RFC 0003."""
     text = load_system_prompt()

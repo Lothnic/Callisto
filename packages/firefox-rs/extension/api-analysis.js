@@ -1,7 +1,7 @@
 'use strict';
 
 // Observation-derived drafts, not claims about undocumented server contracts.
-function analyzeCapturedAPI(entries, action, args = {}) {
+function analyzeCapturedAPI(entries, action, args) {
   const sensitive = /authorization|cookie|password|secret|token|api[-_]?key|session|csrf|credential/i;
   const parse = text => { try { return JSON.parse(text); } catch { return undefined; } };
   function schema(value, depth = 0) {
@@ -22,7 +22,7 @@ function analyzeCapturedAPI(entries, action, args = {}) {
   const decode = entry => ({
     id:entry._captureId,method:entry.request.method,url:new URL(entry.request.url),
     request:schema(parse(entry.request.postData?.text)),response:schema(parse(entry.response.content.text)),
-    query:new Map((entry.request.queryString || []).filter(q=>!sensitive.test(q.name)).map(q=>[q.name,q.value])),
+    query:new Map(entry.request.queryString.filter(q=>!sensitive.test(q.name)).map(q=>[q.name,q.value])),
   });
   if (action === 'compare') {
     const left=entries.find(e=>e._captureId===args.left),right=entries.find(e=>e._captureId===args.right);
@@ -49,7 +49,6 @@ function analyzeCapturedAPI(entries, action, args = {}) {
     query_parameters:[...group.queries.keys()],statuses:[...new Set(group.entries.map(({entry})=>entry.response.status))],
   }));
   if(action==='schema')return {basis:'observed samples only; optional fields, pagination and authorization are not guaranteed',endpoints,truncated:groups.size>100};
-  if(action!=='openapi')throw new Error('Unsupported API analysis action.');
   const paths={};
   for(const endpoint of endpoints){
     paths[endpoint.path] ??= {};

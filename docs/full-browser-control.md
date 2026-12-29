@@ -49,7 +49,8 @@ Example calls:
 ```
 
 These are `callisto_browser` arguments. `tab_select` attaches the page and returns
-`shared:true`; `tab_activate` only activates the tab and returns `shared:false`.
+`shared:true`; `tab_activate` activates the tab, releases the
+currently controlled one and returns `shared:false`.
 Blank tabs return `shared:false` until navigated to an accessible website.
 `callisto_status.fullAccess` reports whether the mode is active;
 `callisto_capabilities.capabilities.fullBrowserControl` reports extension support.

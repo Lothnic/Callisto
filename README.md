@@ -25,21 +25,20 @@ and session-backed GET/HEAD replay, plus private failure/interruption evidence.
 Trusted input requires a deliberately debug-enabled browser; ordinary sharing
 still defaults to DOM input. See [Zen runtime usage](docs/zen-advanced-runtime.md).
 
-Zen source now supports a user-prepared agent window while you work in another
+The Zen bridge supports a user-prepared agent window while you work in another
 window. Preparation may focus it once; background execution pauses if it comes
 forward. See [background work and verified limits](docs/background-work.md).
 
-Extension 0.3.0, available on Mozilla Add-ons, adds [Full browser control](docs/full-browser-control.md):
+Extension 0.3.0 or later adds [Full browser control](docs/full-browser-control.md):
 opt in once to let agents select, activate, create and attach to website tabs
-without sharing each one manually. The latest version, **0.3.1**, adds the
-[Callisto orbital icons](assets/brand/README.md) and is awaiting Mozilla approval.
+without sharing each one manually.
 
 Callisto is experimental. Its Playwright-shaped API is a subset, not a drop-in
 replacement for Playwright. An experimental connection to an existing Chromium
 browser through browse's relay is available with significant limitations below.
 Performance and reliability claims are still being tested.
 
-The Firefox/Zen runtime selects its [tool interface](docs/compact-tools.md) per
+A Firefox/Zen runtime built from this checkout selects its [tool interface](docs/compact-tools.md) per
 host: native named tools for OpenCode, one compact tool for other clients.
 Set `CALLISTO_TOOL_PROFILE=full` or `compact` to override that choice. See the
 [unreleased runtime improvements](docs/native-runtime-improvements.md).
@@ -49,7 +48,7 @@ Set `CALLISTO_TOOL_PROFILE=full` or `compact` to override that choice. See the
 For setup with Codex, Claude Code or OpenCode, including a safe first trial and
 existing Zen tabs, start with the [user and agent setup guide](docs/getting-started.md).
 Linux x64 testers can use the [alpha guide](docs/alpha-guide.md); source setup
-remains available. [Mozilla Add-ons publishes extension 0.3.0](https://addons.mozilla.org/en-US/firefox/addon/callisto/).
+remains available.
 The website installer now defaults to building the Firefox/Zen bridge; add
 `--host opencode`, `--host codex` or `--host claude` to register with that host.
 See [setup and migration from the older Chromium installer](docs/getting-started.md#install-the-firefoxzen-bridge),
@@ -85,35 +84,13 @@ not discovered, or `CALLISTO_MCP_HEADLESS=0` to show the window. See the
 
 ### Experimental connected browser
 
-With the browse CLI and its paired Chromium extension already running, set
-`CALLISTO_MCP_BROWSER=connected` and `CALLISTO_ALLOWED_ORIGINS` to a
-comma-separated list of HTTP(S) origins in the MCP host environment. The server
-creates an agent-owned tab in that browser profile, so the tab can use the
-profile's existing logged-in sessions. It does not adopt existing tabs.
-`CALLISTO_BROWSE_COMMAND` can specify the browse CLI executable.
-
-Navigation and pointer and keyboard actions run through browse's execution
-lifecycle; Mini still captures and checks the page over CDP. A session reset
-interrupts an executing action, and actions reject a replaced tab. The bridge
-uses browse's Patchright-backed execution for these operations, so it is not a
-standalone Mini-only connected runtime. `callisto_handoff` delegates a human
-step to browse; timeout, cancellation, and one human-confirmed handoff on a
-local fixture have been tested. Toolbar take-back, interruptions during every
-action, and reconnect recovery still need end-to-end coverage. This mode is
-experimental and is not production-ready.
+This mode opens its own tab in a Chromium profile paired with browse. That tab
+can use the profile's existing logged-in sessions. Set `CALLISTO_MCP_BROWSER=connected`
+and list the allowed origins in `CALLISTO_ALLOWED_ORIGINS`. The mode is experimental
+and not production-ready; see the [Mini guide](packages/mini/README.md) for setup and limits.
 Closing Callisto closes its own tab and session, not the browser. The vendored
-[browse source and license](vendor/README.md) are a preserved upstream copy;
+[browse source and license](vendor/README.md) are a partial upstream copy;
 the connected bridge currently uses the installed browse CLI and extension.
-
-## Website
-
-The marketing site lives in [`site/`](site/) and is published at
-<https://callisto.lothnic.dev>. It is plain HTML, CSS and JavaScript with no
-build step. Open `site/index.html` directly, or serve the folder:
-
-```bash
-python3 -m http.server 8087 --directory site
-```
 
 ## Project layout
 
@@ -121,11 +98,11 @@ python3 -m http.server 8087 --directory site
 | --- | --- |
 | [`packages/mini/`](packages/mini/) | CDP engine, accessibility snapshots and local MCP server |
 | [`packages/firefox-rs/`](packages/firefox-rs/) | Experimental Rust Firefox/Zen bridge and BiDi runtime |
-| [`site/`](site/) | Static marketing site; no build step |
+| [`site/`](site/) | Static marketing site, published at <https://callisto.lothnic.dev>; no build step |
 | [`harness/`](harness/) | Optional reference agent and CLI, not required for MCP |
 | [`eval/`](eval/) | Evaluation tools and reproducible comparison scripts |
 | [`research/`](research/) | Findings, historical notes and benchmark evidence |
-| [`future.md`](future.md) | Benchmark plan, Firefox/Gecko assessment, Rust review and Firefox roadmap |
+| [`future.md`](future.md) | Benchmark plan, Firefox/Gecko assessment and Rust review |
 | [`packages/callisto-browser/`](packages/callisto-browser/) | Historical BrowserOS fork experiment; not the product runtime |
 
 ## Status and evidence
@@ -152,9 +129,7 @@ recovery remains open.
 
 Read the [runtime roadmap](roadmap.md), [benchmark index](BENCHMARKS.md), and
 [research index](research/README.md) for current priorities and test caveats.
-The [future work note](future.md) covers the benchmark plan, the
-Firefox/Gecko compatibility assessment, the Rust feasibility review, and the
-Firefox implementation roadmap. In particular, local fixture timings are
+Local fixture timings are
 not proof of agent success or of an advantage over browse.
 
 ## Development

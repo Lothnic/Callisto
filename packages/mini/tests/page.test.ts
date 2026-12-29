@@ -22,12 +22,6 @@ function fakeMini() {
     click: async (...args: unknown[]) => {
       calls.push(['click', ...args])
     },
-    fill: async (...args: unknown[]) => {
-      calls.push(['fill', ...args])
-    },
-    press: async (...args: unknown[]) => {
-      calls.push(['press', ...args])
-    },
     screenshot: async (...args: unknown[]) => {
       calls.push(['screenshot', ...args])
       return Buffer.from('png')
@@ -36,42 +30,11 @@ function fakeMini() {
       calls.push(['snapshot', ...args])
       return { url: 'https://example.test', title: 'Example', text: '[ax-2] button "Go"' }
     },
-    evaluate: async () => 'ok',
-    waitFor: async (...args: unknown[]) => {
-      calls.push(['waitFor', ...args])
-    },
-    pages: async () => [{ id: 't1', url: 'about:blank', title: '' }],
+    evaluate: async (fn: () => unknown) => String(fn),
     tabs: {
       switch: async (...args: unknown[]) => {
         calls.push(['tabs.switch', ...args])
       },
-      close: async (...args: unknown[]) => {
-        calls.push(['tabs.close', ...args])
-      },
-    },
-    goto: async (...args: unknown[]) => {
-      calls.push(['goto', ...args])
-    },
-    back: async () => {
-      calls.push(['back'])
-    },
-    forward: async () => {
-      calls.push(['forward'])
-    },
-    reload: async () => {
-      calls.push(['reload'])
-    },
-    scroll: async (...args: unknown[]) => {
-      calls.push(['scroll', ...args])
-    },
-    type: async (...args: unknown[]) => {
-      calls.push(['type', ...args])
-    },
-    keyDown: async (...args: unknown[]) => {
-      calls.push(['keyDown', ...args])
-    },
-    keyUp: async (...args: unknown[]) => {
-      calls.push(['keyUp', ...args])
     },
     network: {
       recent: (n: number) => {
@@ -88,7 +51,7 @@ test('page.content returns document HTML via evaluate', async () => {
 
   const html = await page.content()
 
-  assert.equal(html, 'ok')
+  assert.match(html, /document\.documentElement\.outerHTML/)
 })
 
 test('page.tabs.switch forwards to Mini.tabs.switch', async () => {

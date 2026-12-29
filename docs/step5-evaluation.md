@@ -41,13 +41,7 @@ The official runner requires the system Docker socket `/var/run/docker.sock`, `u
 
 ## Correctness and measurement
 
-The public oracle requires correct facts, an observed appropriate source and an exact quote seen in browser output. Facts-only success is a secondary diagnostic. Account success requires independent server-state verification and exactly one authenticated write; the receipt task also requires its new tab to remain open. The official subset uses `webarena-verified==1.2.3`'s structural AgentResponseEvaluator, not a custom answer matcher or LLM judge. Expected answers are never put in model prompts.
-
-Host startup, model work, navigation, retries, waits, host shutdown and independent verification are included in task elapsed time. Browser/site provisioning and initial login are recorded separately. Input, cached input, output/reasoning, returned bytes and host MCP calls remain separate. Host MCP calls include help and composition; they are not model request counts or underlying browser command counts. Billed dollars, peak RSS and isolated cold-start performance are unavailable.
-
-The transcript audit rejects visible direct network/file access and forbidden host tools. It is a conservative audit, not an execution sandbox or proof against obfuscated JavaScript. All raw tool calls and failed calls remain in the saved traces. Exact executed harness files are archived and hashed before measured trials. Each engine's own catalog and initialization mode are saved.
-
-OpenCode's free DeepSeek model returned HTTP 429 before browser trials. That availability result cannot establish native Code Mode performance. No multi-model result, compact/native ablation or causal before/after gain is claimed by the Luna comparison.
+See the report's [measurement notes](../eval/reports/step5-2026-11-17/methodology.md) for the judges, what times and counts include, and the limits.
 
 ## Gates
 

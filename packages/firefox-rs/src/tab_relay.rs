@@ -1,6 +1,5 @@
 //! Local persistent state for the Firefox tab relay (Unix hosts).
 use anyhow::{bail, Context, Result};
-use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use std::os::unix::process::CommandExt;
 use std::{
@@ -67,11 +66,9 @@ pub async fn listener(root: &Path) -> Result<(TcpListener, Credentials)> {
         return Ok((listener, state));
     }
     let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
     let state = Credentials {
         port: listener.local_addr()?.port(),
-        token: bytes.iter().map(|b| format!("{b:02x}")).collect(),
+        token: crate::trusted_input::nonce(),
     };
     let temp = root.join("pairing.tmp");
     // A crash before rename can leave this private temporary file behind.

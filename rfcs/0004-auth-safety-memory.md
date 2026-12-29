@@ -127,12 +127,6 @@ harness/callisto/approvals.py     # rules + checker
 
 ---
 
-## 3. Memory
-
-(Unchanged from original — see §3 above.)
-
----
-
 ## 4. Sandbox (bash confinement)
 
 ### Design — cross-platform
@@ -218,7 +212,7 @@ Without these, post-mortem is impossible.
 Per-task cost + turn limits. 30 lines of code, saves users from surprise bills.
 
 ```
-callisto run "task" --max-cost 5.00 --max-turns 100
+callisto run-task "task" --max-cost 5.00 --max-turns 100
 ```
 
 - **Soft-warn at 50%** — logged, printed to stderr, model continues.
