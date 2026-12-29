@@ -25,6 +25,10 @@ try {
   const pressed=await invoke({type:'action',method:'page',value:JSON.stringify({action:'press',key:'Control+a'})});
   assert.equal(pressed.value.defaultBrowserBehavior,false);
   assert.deepEqual(await page.evaluate(()=>window.keySeen),{key:'a',ctrl:true,trusted:false});
+  for (const [key,ctrl] of [['+',false],['Control++',true]]) {
+    await invoke({type:'action',method:'page',value:JSON.stringify({action:'press',key})});
+    assert.deepEqual(await page.evaluate(()=>window.keySeen),{key:'+',ctrl,trusted:false});
+  }
   assert.equal((await invoke({type:'action',method:'click',ref:ref('Send')})).value.completed,true);
   assert.equal(await page.evaluate(() => window.clicked), 1);
   assert.deepEqual(await page.evaluate(() => window.inputEvents), [{type:'input',trusted:false},{type:'click',trusted:false}]);
@@ -213,6 +217,39 @@ try {
   const reordered=await invoke({type:'action',method:'snapshot',value:JSON.stringify({diff:true})});
   assert.equal(reordered.value.order_changed,true);
   assert.equal(reordered.value.text,'');
+  await page.evaluate(()=>{
+    document.body.innerHTML=`<input type="button" value="Archive"><input type="reset"><span id="shared">Unrelated</span>
+      <div id="tab" role="tab" aria-label="Shadow tab" style="display:block;width:120px;height:30px"></div><div id="labelled"></div>
+      <div id="pager"></div><p id="saving">Saving changes</p>
+      <ul>${['Rs. 1,234','128 reviews','4.5 stars','item-5','1,23,456.50','1 299','Rs.500','-2.5e3','.5','none'].map(text=>`<li class="number">${text}</li>`).join('')}</ul>`;
+    document.querySelector('#tab').attachShadow({mode:'open'}).innerHTML='<div style="width:120px;height:30px">Tab</div>';
+    document.querySelector('#tab').onclick=()=>{window.tabClicked=true;};
+    document.querySelector('#labelled').attachShadow({mode:'open'}).innerHTML='<span id="shared">Quantity</span><input aria-labelledby="shared">';
+    document.querySelector('#pager').attachShadow({mode:'open'}).innerHTML='<button class="next">Next</button>';
+    document.querySelector('#pager').shadowRoot.querySelector('button').onclick=()=>{window.paged=true;};
+  });
+  const act=async args=>{const reply=await invoke({type:'action',method:'page',value:JSON.stringify(args)});assert(!reply.error,reply.error);return reply.value;};
+  const names=(await invoke({type:'action',method:'snapshot'})).value.text;
+  for(const control of ['button "Archive"','button "Reset"','textbox "Quantity"'])assert(names.includes(control),names);
+  await act({action:'click',role:'button',name:'Archive'});
+  await act({action:'click',role:'tab',name:'Shadow tab'});
+  assert.equal(await page.evaluate(()=>window.tabClicked),true);
+  const numbers=await act({action:'extract',spec:{selector:'.number',fields:{value:{type:'number'}},paginate:{next:'.next'}}});
+  assert.deepEqual(numbers.rows.map(row=>row.value),[1234,128,4.5,5,123456.5,1299,500,-2500,.5,null]);
+  assert.equal(numbers.has_next,true);
+  await act({action:'click_next',selector:'.next'});assert.equal(await page.evaluate(()=>window.paged),true);
+  const gone=act({action:'wait_for',text:'Saving changes',state:'hidden',timeout_ms:3000});
+  assert.equal(await Promise.race([gone.then(()=>'matched'),new Promise(done=>setTimeout(()=>done('waiting'),200))]),'waiting');
+  await page.evaluate(()=>document.querySelector('#saving').remove());
+  assert.equal((await gone).matched,true);
+  // Neither end of this drag is visible while the other one is.
+  await page.evaluate(()=>{
+    document.body.innerHTML='<div style="height:100px;overflow:auto"><button>Source</button><div style="height:1000px"></div><button>Destination</button></div><form><input aria-label="Field"><input type="image" alt="Send image" width="20" height="20"></form>';
+  });
+  const nonce='b'.repeat(64),prepare=args=>invoke({type:'action',method:'input_prepare',value:JSON.stringify({...args,nonce})});
+  assert((await prepare({action:'drag',ref:await freshRef('"Source"'),target_ref:await freshRef('"Destination"')})).value);
+  assert.match((await invoke({type:'action',method:'input_validate',value:JSON.stringify({nonce})})).error,/visible together/);
+  for(const [role,name] of [['textbox','Field'],['textbox','Send image']])assert.equal((await prepare({action:'submit',role,name})).value.submit_via,'click');
   await page.evaluate(()=>document.body.innerHTML='<input aria-label="First"><input aria-label="Other">');
   const inputNonce='a'.repeat(64);
   assert((await invoke({type:'action',method:'input_prepare',value:JSON.stringify({action:'fill',role:'textbox',name:'First',nonce:inputNonce})})).value);

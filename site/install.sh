@@ -86,7 +86,7 @@ tmp_dir=''
 
 printf '\nCallisto %s is installed at %s\n' "$backend" "$install_dir"
 printf '\nMCP configuration:\n'
-node -e 'console.log(JSON.stringify({mcpServers:{["callisto-"+process.argv[2]]:{command:process.execPath,args:[process.argv[1]+"/scripts/callisto.mjs",process.argv[2]]}}},null,2))' "$install_dir" "$backend"
+node -e 'console.log(JSON.stringify({mcpServers:{["callisto-"+process.argv[2]]:{command:process.argv[3],args:[process.argv[1]+"/scripts/callisto.mjs",process.argv[2]]}}},null,2))' "$install_dir" "$backend" "$(command -v node)"
 printf '\nOpenCode (run in the project that should use Callisto):\n'
 printf 'opencode mcp add callisto-%s -- ' "$backend"
 printf '%q ' "$(command -v node)" "$install_dir/scripts/callisto.mjs" "$backend"

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,4 +90,29 @@ for (const backend of ['chromium', 'zen']) test(`${backend} exposes the common a
     if (backend === 'zen') spawnSync(fileURLToPath(new URL('../packages/firefox-rs/target/release/callisto-firefox-tab-mcp', import.meta.url)), ['--stop-relay'], {env, timeout:5000});
     rmSync(state, {recursive:true, force:true});
   }
+});
+
+test('setup registers a Node path that survives upgrades and the relay state directory', t => {
+  const directory=mkdtempSync(join(tmpdir(),'callisto-setup-')),bin=join(directory,'bin'),log=join(directory,'log');
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  mkdirSync(bin);
+  // Homebrew and similar tools link a fixed path to a versioned directory.
+  symlinkSync(realpathSync(process.execPath),join(bin,'node'));
+  for(const host of ['codex','claude','opencode'])writeFileSync(join(bin,host),`#!/bin/sh\necho ${host} "$@" >> '${log}'\n`,{mode:0o755});
+  const setup=(host,extra={})=>{
+    const env={PATH:bin+':/usr/bin:/bin',HOME:directory,...extra};
+    const result=spawnSync(join(bin,'node'),[launcher,'setup','zen',host],{env,encoding:'utf8',timeout:10000});
+    assert.equal(result.status,0,result.stderr);return result.stdout;
+  };
+  const command=`${join(bin,'node')} ${launcher} zen`,state={XDG_STATE_HOME:join(directory,'state')};
+  setup('codex',state);setup('claude');setup('opencode');
+  assert.deepEqual(readFileSync(log,'utf8').trim().split('\n'),[
+    `codex mcp add callisto-zen --env XDG_STATE_HOME=${state.XDG_STATE_HOME} -- ${command}`,
+    'claude mcp remove --scope user callisto-zen',
+    `claude mcp add --scope user --transport stdio callisto-zen -- ${command}`,
+    `opencode mcp add --global callisto-zen -- ${command}`,
+  ]);
+  const server=JSON.parse(setup('json',state)).mcpServers['callisto-zen'];
+  assert.deepEqual([server.command,...server.args].join(' '),command);
+  assert.deepEqual(server.env,state);
 });

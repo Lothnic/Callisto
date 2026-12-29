@@ -40,8 +40,8 @@ function extractPageInBrowser(spec: ExtractSpec): PageRows {
       const raw = field.attribute ? element.getAttribute(field.attribute) : element.textContent
       const text = clean(raw)
       if (field.type === 'number') {
-        const normalized = text.replace(/[^0-9.eE+-]/g, '')
-        const number = normalized === '' ? NaN : Number(normalized)
+        // The first number in the text, so that "Rs. 1,234" and "128 reviews" work.
+        const number = Number(/(?<![\w.])[-+]?\.\d+|(?:(?<![\w.])[-+])?(?:\d{1,3}(?: \d{3})+(?!\d)|\d[\d,]*)(?:\.\d+)?(?:[eE][-+]?\d+)?/.exec(text)?.[0].replace(/[, ]/g, '') ?? NaN)
         item[name] = Number.isFinite(number) ? number : null
       } else item[name] = text.slice(0, 300)
     }

@@ -6,7 +6,7 @@ const path=require('node:path');
 function fixture(allowed=true){
   const event=()=>({addListener(fn){this.listener=fn;},removeListener(){delete this.listener;}});
   const filters=[];
-  const api={permissions:{contains:async()=>allowed},webRequest:{}};
+  const api={permissions:{contains:async()=>allowed},webRequest:{},runtime:{getManifest:()=>({version:'9.8.7'})}};
   for(const name of ['onBeforeRequest','onBeforeSendHeaders','onHeadersReceived','onBeforeRedirect','onCompleted','onErrorOccurred'])api.webRequest[name]=event();
   api.webRequest.filterResponseData=()=>{const filter={written:[],write(data){this.written.push(data);},close(){this.closed=true;},disconnect(){this.disconnected=true;}};filters.push(filter);return filter;};
   const context=vm.createContext({URL,TextEncoder,TextDecoder,structuredClone});
@@ -23,6 +23,11 @@ test('network capture requires explicit permission and exact origins',async()=>{
   const denied=fixture(false);await assert.rejects(denied.inspector.start({},42,{origins:['https://fixture.test']}),/Enable network access/);
   const {inspector}=fixture();
   for(const origins of [[],['*'],['https://fixture.test/'],['https://user:pass@fixture.test'],['file:///tmp']])await assert.rejects(inspector.start({},42,{origins}),/origin|scope|HTTP|URL/);
+});
+
+test('an export names the version of the installed add-on',async()=>{
+  const {inspector}=fixture(),owner={};await inspector.start(owner,42,{origins:['https://fixture.test']});
+  assert.equal(inspector.export(owner).log.creator.version,'9.8.7');
 });
 
 test('capture is scoped by owner, shared tab and origin; credentials are redacted',async()=>{

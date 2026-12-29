@@ -421,7 +421,7 @@
     },
     {
       "name": "callisto_batch",
-      "description": "Execute 1\u201310 dependent steps using the same contracts as standalone tools, then return a snapshot. All steps are validated before dispatch. Ten-second budget; earlier actions are not rolled back.",
+      "description": "Execute 1\u201310 dependent steps using the same contracts as standalone tools, then return a snapshot. All steps are validated before dispatch. Fifty-second budget; earlier actions are not rolled back.",
       "inputSchema": {
         "type": "object",
         "properties": {

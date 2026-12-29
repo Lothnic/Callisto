@@ -209,7 +209,7 @@ function createNetworkInspector(api) {
     },
     export(owner) {
       const capture=get(owner);
-      return {log:{version:'1.2',creator:{name:'Callisto Firefox extension',version:'0.1.0'},entries:structuredClone(capture.entries),_capture:{active:capture.active,origins:[...capture.origins],dropped:capture.dropped,redacted:true,complete:capture.dropped===0 && capture.filters.size===0 && capture.entries.every(e=>e._complete)}}};
+      return {log:{version:'1.2',creator:{name:'Callisto Firefox extension',version:api.runtime.getManifest().version},entries:structuredClone(capture.entries),_capture:{active:capture.active,origins:[...capture.origins],dropped:capture.dropped,redacted:true,complete:capture.dropped===0 && capture.filters.size===0 && capture.entries.every(e=>e._complete)}}};
     },
     stop(owner){const capture=get(owner);deactivate(capture);return {active:false,count:capture.entries.length};},
     release(owner){deactivate(captures.get(owner));captures.delete(owner);},

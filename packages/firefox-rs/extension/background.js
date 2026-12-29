@@ -61,6 +61,8 @@ async function pair(code) {
       return;
     }
     if (!request || !Number.isSafeInteger(request.id)) return;
+    // The runtime may send its first command while the pairing is still being saved.
+    await confirmation.catch(()=>{});
     try { const result = await executeCommand(request,ws); if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({id:request.id,result})); }
     catch(error) { if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({id:request.id,error:String(error.message||error)})); }
 
@@ -119,7 +121,7 @@ browser.menus.onClicked.addListener(async (info, tab) => {
   try {
     const [active] = await browser.tabs.query({active:true,currentWindow:true});
     if (active?.id !== tab.id) throw new Error('The selected tab is not active.');
-    await share();
+    await share(tab.id);
   } catch (error) {
     await browser.browserAction.setBadgeText({text:'!'});
     console.error('Callisto could not share the tab:', error);
@@ -172,15 +174,17 @@ async function executeCommand(request,connection){
   const manual=sessions.get(0);
   if(id!==0&&request.method==='status'&&(!session||session.target===null)&&manual.target!==null)return manual.executeCommand(request,connection);
   if(id!==0 && request.method!=='status' && (!session || session.target===null) && manual.target!==null){
+    // Claim it before waiting, or a command from another client could take it too.
+    sessions.set(id,manual);newManual();
     if(session)await session.stop();
-    session=manual;sessions.set(id,session);newManual();
+    session=manual;
   }
   if(!session){
     if(request.method==='status')return manual.executeCommand(request,connection);
     if(sessions.size>=64)throw new Error('Too many connected sessions; close unused MCP clients.');
     session=createSession();sessions.set(id,session);
   }
-  const budget = request.method === 'run' ? 60000 : request.method==='demonstrate' ? 125000 : request.method === 'extract' ? 35000 : request.method === 'page' && JSON.parse(request.value ?? '{}').action==='wait_for' ? Math.min(20000,JSON.parse(request.value).timeout_ms ?? 5000) : 10000;
+  const budget = request.method === 'run' ? 50000 : request.method==='demonstrate' ? 125000 : request.method === 'extract' ? 35000 : request.method === 'page' && JSON.parse(request.value ?? '{}').action==='wait_for' ? Math.min(20000,JSON.parse(request.value).timeout_ms ?? 5000) : 10000;
   const deadline=Date.now()+budget;
   if(fullBrowserAccess && !session.background && !['status','browser','release','input_validate'].includes(request.method))await session.prepareFullAccess(connection);
   return session.executeCommand(request,connection,deadline);
@@ -196,7 +200,7 @@ let frameStale = false;
 let leaseKey=String(++nextLease);
 let reserved=null;
 let backgroundTask=null;
-  const context={get selected(){return selected;},share,assertAvailable,guard(expected){if(expected!==ownership)throw new Error('Tab ownership changed before the browser operation.');}};
+  const context={get selected(){return selected;},get owner(){return ownership;},share,assertAvailable,guard(expected){if(expected!==ownership)throw new Error('Tab ownership changed before the browser operation.');}};
   function assertAvailable(tabId){
     for(const other of sessions.values())if(other!==context && other.target===tabId)throw new Error('Tab is owned by another agent session. Release it before taking control.');
   }
@@ -352,6 +356,19 @@ async function waitReady(tabId, owner, connection, commandDeadline=Date.now()+80
   }
   if (selected !== tabId || owner !== ownership || socket !== connection) throw new Error('The shared tab changed.');
 }
+function documentChanged(){
+  selectedFrame=0;frameStale=false;ready=false;generation++;
+  if(!continuous)void stop();
+}
+// While a page loads, Firefox also reports pushState and hash changes as "loading".
+// The shared document is still there if its page script answers.
+async function locationChanged(id){
+  const stamp=generation;
+  ready=false;
+  const same=await browser.tabs.sendMessage(id,{type:'alive'},{frameId:0}).catch(()=>false);
+  if(stamp!==generation || selected!==id)return;
+  if(same===true)ready=true;else documentChanged();
+}
 let restoring = null;
 async function restorePage(id) {
   if (selected !== id || !continuous || ready || restoring === generation) return;
@@ -419,7 +436,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     const args=JSON.parse(request.value);
     await executeCommand({method:'page',value:JSON.stringify({action:'recording',operation:'start'})},connection,deadline);
     let confirmed;
-    try{confirmed=await executeCommand({method:'handoff',value:JSON.stringify({prompt:args.message,timeout_ms:args.timeout_ms ?? 60000})},connection,deadline);}
+    try{confirmed=await executeCommand({method:'handoff',value:JSON.stringify({prompt:args.message,timeout_ms:args.timeout_ms ?? 50000})},connection,deadline);}
     finally{if(owner===ownership && chosen===selected)await executeCommand({method:'page',value:JSON.stringify({action:'recording',operation:'stop'})},connection,Date.now()+2000).catch(()=>{});}
     const recording=await executeCommand({method:'page',value:JSON.stringify({action:'recording',operation:'list',limit:200})},connection,Date.now()+2000);
     return {...confirmed,recording};
@@ -599,7 +616,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
       }
     },
     removed(id){if(selected===id||backgroundTask?.tabId===id)void stop();},
-    updated(id,change){if(selected!==id)return;if(change.status==='loading'){selectedFrame=0;frameStale=false;ready=false;generation++;if(!continuous)void stop();}if(change.status==='complete')void restorePage(id);},
+    updated(id,change){if(selected!==id)return;if(change.status==='loading'){if(change.url && ready)void locationChanged(id);else documentChanged();}if(change.status==='complete')void restorePage(id);},
     frameNavigated(id,frame){if(selected===id && selectedFrame===frame)frameStale=true;},
     permissionsRemoved(permissions){if(backgroundTask&&permissions.permissions?.includes('tabs')){void stop();return;}if(permissions.permissions?.some(p=>['webRequest','webRequestBlocking'].includes(p)) || permissions.origins?.includes('<all_urls>'))void stop();},
     domReady(id){void restorePage(id);}

@@ -2,7 +2,7 @@
 //! directly to a URL-selected tab, and never fall back to synthetic events.
 use crate::{
     bidi::{remote_to_json, Bidi},
-    keys, Bridge,
+    keys, Bridge, TimedOut,
 };
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -544,15 +544,21 @@ impl Controller {
         };
         tokio::time::timeout(Duration::from_secs(35), work)
             .await
-            .context("Request timed out in trusted extraction; inspect before retrying")?
+            .map_err(|_| {
+                TimedOut("Request timed out in trusted extraction; inspect before retrying")
+            })?
     }
     pub async fn execute(&self, bridge: &Bridge, client: u64, args: &Value) -> Result<Value> {
         if !self.enabled(client) {
             bail!("Trusted input is not enabled");
         }
         let action = args["action"].as_str().unwrap_or("");
-        if action == "fill" && !args["value"].as_str().is_some_and(|v| v.len() <= 100000) {
-            bail!("Fill requires a bounded string value");
+        if action == "fill"
+            && !args["value"]
+                .as_str()
+                .is_some_and(|v| v.chars().count() <= 100_000)
+        {
+            bail!("Fill requires a string value of at most 100,000 characters");
         }
         if action == "press" {
             let key = args["key"].as_str().context("Press requires key")?;
@@ -623,16 +629,13 @@ impl Controller {
                 let value = args["value"]
                     .as_str()
                     .context("Fill requires string value")?;
-                if value.len() > 100000 {
-                    bail!("Fill value exceeds limit");
-                }
                 self.send(
                     bridge,
                     client,
                     &transport,
                     &binding,
                     &prepared,
-                    keyboard("Control+A")?,
+                    keyboard(keys::SELECT_ALL)?,
                 )
                 .await?;
                 if value.is_empty() {
@@ -771,6 +774,7 @@ mod tests {
                             Ok(json!({"nonce":args["nonce"],"lease_id":"lease-1","x":10,"y":10}))
                         }
                         "input_validate" => Ok(json!({"valid":true})),
+                        "page" if args["action"] == "feedback" => Ok(json!({})),
                         _ => panic!("Unexpected synthetic dispatch: {request}"),
                     }
                 };
@@ -893,6 +897,21 @@ mod tests {
             .await
             .is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 2);
+    }
+    #[tokio::test]
+    async fn fill_limit_counts_characters_like_the_tool_schema() {
+        let f = fixture(1, false, false).await;
+        f.enable().await.unwrap();
+        let fill = |length| json!({"action":"fill","ref":"ax-1","value":"अ".repeat(length)});
+        let error = f.execute(fill(100_001)).await.unwrap_err();
+        assert!(error.to_string().contains("100,000 characters"));
+        assert_eq!(f.writes.load(Ordering::SeqCst), 0);
+        f.execute(fill(40_000)).await.unwrap();
+        let click_and_select_all = 2;
+        assert_eq!(
+            f.writes.load(Ordering::SeqCst),
+            click_and_select_all + 40_000usize.div_ceil(128)
+        );
     }
     #[tokio::test]
     async fn lease_change_before_dispatch_is_refused() {

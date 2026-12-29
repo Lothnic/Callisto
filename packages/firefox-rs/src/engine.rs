@@ -600,7 +600,7 @@ impl Engine {
             2000,
         )
         .await?;
-        self.press("Control+A").await?;
+        self.press(keys::SELECT_ALL).await?;
         if value.is_empty() {
             self.press("Backspace").await?;
         } else {

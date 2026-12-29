@@ -13,9 +13,12 @@ node /absolute/path/to/callisto/scripts/callisto.mjs zen
 ```
 
 From a source checkout, `bash scripts/install-local.sh zen codex` builds the
-bridge and registers the launcher. Substitute `chromium` and/or `claude` as
-needed. `node scripts/callisto.mjs setup zen codex` registers an already built
-checkout. Browser installation, permission prompts and initial pairing remain
+bridge and registers the launcher. Substitute `chromium`, `claude` or `opencode`
+as needed. `node scripts/callisto.mjs setup zen codex` registers an already built
+checkout, and `setup zen json` prints the configuration for any other host. Setup
+replaces an earlier Claude Code entry of the same name. When `XDG_STATE_HOME` or
+`CALLISTO_FIREFOX_STATE_DIR` is set, it is passed on to Codex and to the printed
+configuration, so that every host finds the same relay. Browser installation, permission prompts and initial pairing remain
 explicit user steps.
 
 Use either command in a host's MCP configuration. For example:
@@ -46,9 +49,8 @@ switches a current symlink only after dependency installation succeeds. It
 prints a stable launcher path. `setup` registers that stable path so upgrades
 do not require changing the host entry. Automatic checks are opt-in, run in a
 separate process at most daily and select compatible stable releases. File
-updates affect newly launched processes; a persistent Firefox relay still needs
-a coordinated restart to load a new binary. Automatic relay upgrade coordination
-is not implemented. `CALLISTO_AUTO_UPDATE=0` disables checks. An exclusive updater
+updates affect newly launched processes. The next connection replaces an older
+Firefox relay unless another host is still using it. `CALLISTO_AUTO_UPDATE=0` disables checks. An exclusive updater
 lock prevents competing installations; after a crash, verify the recorded
 process has stopped before removing `update.lock`. Older versions remain for
 explicit rollback using `--version`.

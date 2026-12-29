@@ -31,8 +31,12 @@ struct Capture {
 impl Controller {
     async fn runtime_guard(&self, bridge: &Bridge, client: u64, binding: &Binding) -> Result<()> {
         let status = bridge.call_session(client, "status", None, None).await?;
+        // The published add-on 0.3.1 reports no lease here. Its revocation message
+        // arrives before this reply and clears `valid`.
         if !binding.valid.load(Ordering::SeqCst)
-            || status["lease_id"] != binding.lease
+            || status
+                .get("lease_id")
+                .is_some_and(|lease| *lease != binding.lease)
             || status["sharing"] != true
             || status["active"] != true
         {
@@ -259,15 +263,27 @@ impl Controller {
                 }
             }
             "callisto_emulate" => {
-                let params = if args["action"] == "reset" {
+                let reset = args["action"] == "reset";
+                let params = if reset {
                     json!({"context":binding.top,"viewport":null,"devicePixelRatio":null})
                 } else {
                     json!({"context":binding.top,"viewport":{"width":args["width"],"height":args["height"]},"devicePixelRatio":args["device_pixel_ratio"].as_f64().unwrap_or(1.0)})
                 };
-                transport
-                    .bidi
-                    .call("browsingContext.setViewport", params)
-                    .await?;
+                let resize = transport.bidi.call("browsingContext.setViewport", params);
+                if reset {
+                    // Zen restores the size but never answers.
+                    match tokio::time::timeout(std::time::Duration::from_secs(3), resize).await {
+                        Ok(result) => result?,
+                        Err(_) => {
+                            self.runtime_guard(bridge, client, &binding).await?;
+                            return Ok(
+                                json!({"dispatched":true,"confirmed":false,"note":"The browser did not confirm the reset. Zen never does, although it restores the size.","needs_observation":true}),
+                            );
+                        }
+                    };
+                } else {
+                    resize.await?;
+                }
                 self.runtime_guard(bridge, client, &binding).await?;
                 Ok(json!({"completed":true,"viewport":args,"needs_observation":true}))
             }

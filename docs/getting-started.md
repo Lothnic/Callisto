@@ -41,7 +41,8 @@ curl -fsSL https://callisto.lothnic.dev/install.sh | bash -s -- --backend zen --
 ```
 
 Use `--host codex` or `--host claude` for those CLIs. Omitting `--host` prints
-configuration without editing the host. OpenCode registration applies to the
+configuration without editing the host. Any other MCP host that reads an
+`mcpServers` list, such as Claude Desktop or Cursor, can use it. OpenCode registration applies to the
 current project; its CLI must support `mcp add <name> -- <command...>`.
 The source installer defaults to `zen`; `--backend firefox` uses the same bridge.
 It fetches a pinned revision and builds only the chosen runtime. Windows is
@@ -100,7 +101,7 @@ Then build and register one backend:
 ```sh
 bash scripts/install-local.sh zen codex
 bash scripts/install-local.sh chromium codex
-# Substitute claude for codex when using Claude Code.
+# Substitute claude or opencode for codex when using those hosts.
 ```
 
 The command builds the chosen backend and registers a stable launcher for the
@@ -108,18 +109,18 @@ selected host. Restart the host's MCP servers to load its tools. For manual
 configuration, use `node /absolute/path/to/callisto/scripts/callisto.mjs zen`
 or `node /absolute/path/to/callisto/scripts/callisto.mjs chromium` as the stdio
 command and arguments. The included OpenCode project configuration starts the
-isolated Chromium backend. To add Zen to OpenCode, build the bridge as described
-in the Firefox guide, then run:
+isolated Chromium backend. `bash scripts/install-local.sh zen opencode` adds Zen
+to OpenCode for all projects; `opencode mcp list` shows the result.
+
+For any other host, print the configuration and paste it into the host's MCP
+settings:
 
 ```sh
-opencode mcp add callisto-zen -- node /absolute/path/to/callisto/scripts/callisto.mjs zen
-opencode mcp list
+node scripts/callisto.mjs setup zen json
 ```
 
-Replace the example path. The command writes project configuration; add
-`--global` before `--` for a global entry. OpenCode's
-[MCP setup reference](https://opencode.ai/docs/mcp-servers) explains its
-configuration and how to inspect connections. Configuration varies by host.
+Hosts can be used side by side. They share one local relay and one pairing, and
+each has its own tab.
 
 The website's `install.sh` builds the selected backend from a pinned source
 revision; use a source checkout for later development changes.
@@ -225,7 +226,9 @@ For a step only you should perform, the agent can call `callisto_handoff` with
 connected mode. The older `prompt` argument remains accepted for compatibility. A
 banner asks you to complete the step and click **Continue with agent**. The
 agent should take a fresh snapshot afterward; confirmation does not establish
-that the intended action succeeded. See [browser data handling](browser-data.md).
+that the intended action succeeded. The banner waits 50 seconds by default. For a
+longer wait, raise the host's own limit for tool calls first; in Codex, that is
+`tool_timeout_sec` under `[mcp_servers.callisto-zen]`, which defaults to 60. See [browser data handling](browser-data.md).
 
 ## Troubleshooting
 

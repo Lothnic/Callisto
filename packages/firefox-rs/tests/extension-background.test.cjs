@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function fixture(executeScript = async () => {}, siteAccess = false, saved = {}, clock = Date) {
-  let listener, menuListener, updateListener, domListener, commitListener, focusListener, permissionListener;
+  let listener, menuListener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener;
   const messages = [];
   class Socket {
     static OPEN = 1;
@@ -29,14 +29,14 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
       executeScript,
       update:async id=>({id,active:true,windowId:1}),
       sendMessage:async (_id, m) => { if (m.type === 'action') return {value:{ok:true}}; return {value:true}; },
-      onRemoved:{addListener(){}}, onUpdated:{addListener(fn){ updateListener = fn; }}
+      onRemoved:{addListener(fn){removeListener=fn;}}, onUpdated:{addListener(fn){ updateListener = fn; }}
     }
   };
   const context = vm.createContext({browser,crypto:require('node:crypto').webcrypto,WebSocket:Socket,setTimeout,clearTimeout,URL,Date:clock});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/browser-control.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/network.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/background.js'),'utf8'), context);
-  return {listener,menuListener,updateListener,domListener,commitListener,Socket,messages,browser,focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p)};
+  return {listener,menuListener,updateListener,domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p)};
 }
 const code = `127.0.0.1:1234#${'a'.repeat(64)}`;
 
@@ -267,7 +267,7 @@ test('run batches form controls and waits in the document with an absolute deadl
   assert.equal(messages.at(-1).error,undefined);
   assert.equal(messages.at(-1).result.completed,steps.length);
   assert.deepEqual(commands.map(m=>JSON.parse(m.value).action),['select','check','hover','submit','wait_for','wait_for','feedback']);
-  assert(commands.every(m=>m.deadline>=before && m.deadline<=Date.now()+60000));
+  assert(commands.every(m=>m.deadline>=before && m.deadline<=Date.now()+50000));
   assert.equal(new Set(commands.slice(0,4).map(m=>m.deadline)).size,1);
   assert(commands.slice(4,6).every(m=>m.deadline<=Date.now()+1000));
 });
@@ -381,6 +381,30 @@ test('full mode adopts the active page, selects pinned hidden tabs and shares ne
  await ws.receive({id:7,session:101,method:'browser',value:JSON.stringify({action:'window_create',url:'https://example.test/window'})});
  const window=f.messages.at(-1).result;assert.equal(window.shared,true);
  await ws.receive({id:8,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,window.tabs[0].id);
+});
+
+test('a new window that repeats tabs of other windows shares the active one',async()=>{
+ const f=fullAccessFixture(),ws=await pairFixture(f);await f.listener({type:'full-access',enabled:true});
+ const create=f.browser.windows.create;
+ f.browser.windows.create=async options=>{
+  const window=await create(options);
+  const copy={id:77,active:false,windowId:window.id,url:'about:blank'};f.tabs.set(77,copy);
+  return {...window,tabs:[copy,...window.tabs]};
+ };
+ await ws.receive({id:1,session:101,method:'browser',value:JSON.stringify({action:'window_create',url:'https://example.test/window'})});
+ const {shared,tabs}=f.messages.at(-1).result;assert.equal(shared,true);
+ await ws.receive({id:2,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,tabs.find(tab=>tab.active).id);
+});
+
+test('a command that arrives while the pairing is saved waits for it',async()=>{
+ const f=fixture();let saved;
+ f.browser.storage.local.set=()=>new Promise(done=>{saved=done;});
+ const pairing=f.listener({type:'pair',code});await new Promise(setImmediate);
+ const ws=f.Socket.last;ws.open();
+ const confirmed=ws.receive({type:'paired',protocol:2}),command=ws.receive({id:1,method:'status'});
+ await new Promise(setImmediate);assert.equal(f.messages.length,1);
+ saved();await Promise.all([pairing,confirmed,command]);
+ assert.equal(f.messages.at(-1).result.connected,true);
 });
 
 test('full mode reactivates its selected tab after a human switches tabs',async()=>{
@@ -548,8 +572,79 @@ test('named handles survive extension reload and verify a tab token before resol
  tokens.delete(42);tokens.set(43,token);present=new Set([43]);delete saved.callistoPairing;
  f=await create();assert.equal((await f.command({action:'tab_resolve',tab_name:'work-form'})).result.id,43);
  assert.equal(saved.callistoNamedTabs['work-form'].id,43);
- // Reusing that numeric browser ID without its token must never select it.
+ // Reusing that numeric browser ID without its token must never select it. Zen does not
+ // list tabs of inactive workspaces, so the name has to survive a failed lookup.
  tokens.delete(43);
- assert.match((await f.command({action:'tab_resolve',tab_name:'work-form'})).error,/Named tab has closed/);
+ assert.match((await f.command({action:'tab_resolve',tab_name:'work-form'})).error,/Named tab not found/);
+ tokens.set(43,token);
+ assert.equal((await f.command({action:'tab_resolve',tab_name:'work-form'})).result.id,43);
+ // After a restart, an unrelated tab can hold the saved ID. Closing it keeps the name.
+ tokens.delete(43);tokens.set(44,token);present=new Set([43,44]);delete saved.callistoPairing;
+ f=await create();
+ f.tabRemoved(43);present.delete(43);await new Promise(setImmediate);
+ assert.equal((await f.command({action:'tab_resolve',tab_name:'work-form'})).result.id,44);
+ f.tabRemoved(44);await new Promise(setImmediate);
  assert.equal(saved.callistoNamedTabs['work-form'],undefined);
+});
+
+test('a URL change within the loading document keeps the share; a new document still ends it',async()=>{
+ const f=fixture(),ws=await pairFixture(f),send=f.browser.tabs.sendMessage;let alive=true;
+ f.browser.tabs.sendMessage=async(id,message)=>{
+  if(message.type!=='alive')return send(id,message);
+  if(alive)return true;
+  throw Error('Could not establish connection');
+ };
+ const status=async()=>{await ws.receive({id:1,method:'status'});return f.messages.at(-1).result;};
+ f.updateListener(42,{status:'loading',url:'https://example.test/#started'});await new Promise(setImmediate);
+ assert.equal((await status()).sharing,true);assert.equal((await status()).ready,true);
+ alive=false;
+ f.updateListener(42,{status:'loading',url:'https://example.test/next'});await new Promise(setImmediate);
+ assert.equal((await status()).sharing,false);
+});
+
+test('tab_navigate makes the next command wait for the new page',async()=>{
+ const f=fullAccessFixture(),ws=await pairFixture(f);await f.listener({type:'full-access',enabled:true});
+ f.tabs.get(99).url='https://example.test/old';
+ await ws.receive({id:1,method:'browser',value:JSON.stringify({action:'tab_navigate',tab_id:99,url:'https://example.test/new'})});
+ assert.equal(f.messages.at(-1).result.shared,true);
+ await ws.receive({id:2,method:'status'});assert.equal(f.messages.at(-1).result.ready,false);
+ const snapshot=ws.receive({id:3,method:'snapshot'});
+ await new Promise(done=>setTimeout(done,60));assert.equal(f.messages.at(-1).id,2);
+ f.domListener({tabId:99,frameId:0});await snapshot;
+ assert.equal(f.messages.at(-1).result.tab,99);
+});
+
+test('Stop while tab_navigate prepares the tab prevents the navigation',async()=>{
+ const f=fullAccessFixture(),ws=await pairFixture(f);await f.listener({type:'full-access',enabled:true});
+ f.tabs.get(99).url='https://example.test/old';
+ let release;f.browser.tabs.executeScript=()=>new Promise(done=>{release=done;});
+ const navigated=[],update=f.browser.tabs.update;f.browser.tabs.update=async(id,change)=>{if(change.url)navigated.push(change.url);return update(id,change);};
+ const command=ws.receive({id:1,method:'browser',value:JSON.stringify({action:'tab_navigate',tab_id:99,url:'https://example.test/new'})});
+ while(!release)await new Promise(setImmediate);
+ await f.listener({type:'stop'});release();await command;
+ assert.ok(f.messages.at(-1).error);assert.deepEqual(navigated,[]);
+});
+
+test('two clients cannot both take the manually shared tab',async()=>{
+ const f=fixture(),ws=await connect(f);
+ // A failed command leaves client 101 with a session that has no tab.
+ await ws.receive({id:1,session:101,method:'snapshot'});assert.ok(f.messages.at(-1).error);
+ await f.listener({type:'share'});
+ await Promise.all([ws.receive({id:2,session:101,method:'snapshot'}),ws.receive({id:3,session:202,method:'snapshot'})]);
+ const reply=id=>f.messages.find(message=>message.id===id);
+ assert.ok(reply(2).result);assert.match(reply(3).error,/No tab shared/);
+});
+
+test('the page menu shares the clicked tab or none',async()=>{
+ const f=fixture(),ws=await pairFixture(f),injected=[];let active=42;
+ f.browser.tabs.query=async()=>[{id:active,active:true,windowId:1}];
+ f.browser.tabs.get=async id=>({id,active:id===active,windowId:1});
+ f.browser.tabs.executeScript=async id=>{injected.push(id);};
+ const send=f.browser.tabs.sendMessage;let answer;
+ f.browser.tabs.sendMessage=(id,message)=>message.type==='revoke'&&!answer?new Promise(done=>{answer=done;}):send(id,message);
+ active=43;const sharing=f.menuListener({menuItemId:'callisto-share'},{id:43});
+ while(!answer)await new Promise(setImmediate);
+ active=44;answer({value:true});await sharing;
+ assert.deepEqual(injected,[]);
+ await ws.receive({id:1,method:'status'});assert.equal(f.messages.at(-1).result.sharing,false);
 });

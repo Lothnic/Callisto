@@ -123,6 +123,13 @@ finally:
         browser.wait(timeout=10)
     except subprocess.TimeoutExpired:
         browser.kill()
+    if kind == "zen":
+        # `flatpak run` leaves the browser behind. The random profile path is in no other process.
+        subprocess.run(["pkill", "-TERM", "-f", profile], check=False)
+        for _ in range(50):
+            if subprocess.run(["pgrep", "-f", profile], stdout=subprocess.DEVNULL).returncode:
+                break
+            time.sleep(.1)
     shutil.rmtree(profile, ignore_errors=True)
     server.shutdown()
     server.server_close()

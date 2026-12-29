@@ -3,6 +3,8 @@ const fullBrowserPermissions = {origins:['<all_urls>'],permissions:['tabs','cook
 const fullControlPermissions = {origins:['<all_urls>'],permissions:[...fullBrowserPermissions.permissions,'tabHide']};
 const browserActions = ['tab_name','tab_resolve','background','tabs_list','windows_list','tab_select','tab_activate','tab_create','tab_navigate','window_create','window_close','agent_container','tab_close','back','forward','reload','screenshot','cookies_list','cookie_set','cookie_remove','bookmarks_search','history_search','downloads_search','download'];
 let namedTabWrites=Promise.resolve();
+// Tab ids start again in each browser run, so a saved id counts only once its token matched.
+const verifiedNamedTabs=new Set();
 async function updateNamedTabs(change){
   const work=namedTabWrites.then(async()=>{
     const saved=await browser.storage.local.get('callistoNamedTabs');
@@ -18,12 +20,12 @@ async function resolveNamedTab(name){
   if(!entry || typeof entry.token!=='string')throw new Error('Unknown tab_name; assign it with browser action=tab_name first.');
   const candidates=[entry.id,...(await browser.tabs.query({})).map(t=>t.id).filter(id=>id!==entry.id)];
   for(const id of candidates){
-    try{if(await browser.sessions.getTabValue(id,'callistoNamedTab')===entry.token){const tab=await browser.tabs.get(id);if(id!==entry.id)await updateNamedTabs(names=>{names[name]={...entry,id};});return tab;}}catch{}
+    try{if(await browser.sessions.getTabValue(id,'callistoNamedTab')===entry.token){verifiedNamedTabs.add(id);const tab=await browser.tabs.get(id);if(id!==entry.id)await updateNamedTabs(names=>{names[name]={...entry,id};});return tab;}}catch{}
   }
-  await updateNamedTabs(names=>{delete names[name];});throw new Error('Named tab has closed; select or create a new tab.');
+  throw new Error('Named tab not found. It has closed or is in an inactive Zen workspace; switch workspace or name another tab.');
 }
 
-function forgetNamedTab(id){return updateNamedTabs(names=>{for(const [name,tab] of Object.entries(names))if(tab.id===id)delete names[name];});}
+async function forgetNamedTab(id){if(verifiedNamedTabs.delete(id))await updateNamedTabs(names=>{for(const [name,tab] of Object.entries(names))if(tab.id===id)delete names[name];});}
 function webUrl(value) {
   const url = new URL(value);
   if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw new Error('Expected an HTTP(S) URL without credentials.');
@@ -70,6 +72,7 @@ async function browserControl(args, session, owner) {
       const token=await browser.sessions.getTabValue(tab.id,'callistoNamedTab') ?? crypto.randomUUID();
       await browser.sessions.setTabValue(tab.id,'callistoNamedTab',token);session.guard(owner);
       await updateNamedTabs(names=>{Object.defineProperty(names,args.tab_name,{value:{id:tab.id,token},enumerable:true,configurable:true,writable:true});});
+      verifiedNamedTabs.add(tab.id);
       return {...summary(tab),tab_name:args.tab_name};
     }
     case 'tab_resolve': {
@@ -90,7 +93,21 @@ async function browserControl(args, session, owner) {
     }
     case 'tab_navigate': {
       await session.claimTab(id(),owner);
-      const tab=await browser.tabs.update(id(),{url:webUrl(args.url)});session.guard(owner);
+      const url=webUrl(args.url),before=await browser.tabs.get(id());session.guard(owner);
+      // The old page still answers until the new one loads. Share it first, so that
+      // navigate makes later commands wait. A page that cannot be shared cannot answer.
+      if(fullBrowserAccess && /^https?:/.test(before.url)){
+        await activateBrowserTab(before.id,session,owner);
+        const failure=await session.share(before.id,owner).then(()=>null,error=>error);
+        if(!failure){
+          await session.executeCommand({method:'navigate',value:url},socket);
+          return {...summary(before),url,shared:true};
+        }
+        // share() itself changes ownership once. Any other change means that sharing was stopped.
+        if(session.owner!==owner+1)throw failure;
+        owner=session.owner;
+      }
+      const tab=await browser.tabs.update(id(),{url});session.guard(owner);
       if(fullBrowserAccess){await activateBrowserTab(tab.id,session,owner);await session.share(tab.id,owner);}
       return {...summary(tab),shared:fullBrowserAccess};
     }
@@ -107,8 +124,11 @@ async function browserControl(args, session, owner) {
       session.guard(owner);
       const window=await browser.windows.create(options);
       session.guard(owner);
-      const attach=fullBrowserAccess&&!!window.tabs[0]&&/^https?:/.test(options.url);
-      if(attach)await session.share(window.tabs[0].id,owner);else if(fullBrowserAccess)await session.stop();
+      // Zen repeats the tabs of other windows in a new one, so the first is not always ours.
+      const created=window.tabs.find(tab=>tab.active);
+      const attach=fullBrowserAccess&&!!created&&/^https?:/.test(options.url);
+      if(attach){await activateBrowserTab(created.id,session,owner);await session.share(created.id,owner);}
+      else if(fullBrowserAccess)await session.stop();
       return {windowId:window.id,tabs:window.tabs.map(summary),shared:attach};
     }
     case 'tab_create': {

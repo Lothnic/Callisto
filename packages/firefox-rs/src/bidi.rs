@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use tokio::sync::{broadcast, oneshot, Mutex};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{protocol::WebSocketConfig, Message};
 
 type Pending = Arc<StdMutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
@@ -51,7 +51,15 @@ impl Bidi {
     pub async fn connect(url: &str) -> Result<Arc<Self>> {
         let (socket, _) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            tokio_tungstenite::connect_async(url),
+            // A screenshot arrives as one frame, which the default limits to 16 MiB.
+            tokio_tungstenite::connect_async_with_config(
+                url,
+                Some(WebSocketConfig {
+                    max_frame_size: Some(64 << 20),
+                    ..Default::default()
+                }),
+                false,
+            ),
         )
         .await
         .map_err(|_| anyhow!("BiDi connection timed out"))??;
@@ -213,6 +221,26 @@ mod tests {
             .contains("connection closed"));
         assert!(client.pending.lock().unwrap().is_empty());
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_large_screenshot_does_not_close_the_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+            let _ = ws.next().await;
+            let reply = json!({"id":1,"result":{"data":"a".repeat(17 << 20)}});
+            ws.send(Message::Text(reply.to_string().into()))
+                .await
+                .unwrap();
+            let _ = ws.next().await;
+        });
+        let client = Bidi::connect(&format!("ws://{addr}")).await.unwrap();
+        let result = client.call("test.screenshot", json!({})).await.unwrap();
+        assert_eq!(result["data"].as_str().unwrap().len(), 17 << 20);
+        assert!(!client.is_closed());
     }
 
     #[tokio::test]

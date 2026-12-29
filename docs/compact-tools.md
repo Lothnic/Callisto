@@ -30,8 +30,9 @@ out of reports. Installing this runtime does not grant additional browser access
 Use refs from the latest snapshot. `run` supports dependent actions and explicit
 waits; it stops on the first failure and does not roll back earlier actions.
 `extract` returns structured rows. Entire plans are validated before the first
-action, and completed actions return compact page feedback. Legacy `_ref` and
-`_role` actions remain accepted. Use `wait_for` instead of repeated polling.
+action, and completed actions return compact page feedback. The website
+installer's pinned version accepts only the older names, such as `fill_ref` and
+`submit_ref`; newer versions accept both. Use `wait_for` instead of repeated polling.
 
 ## Discover one contract at a time
 

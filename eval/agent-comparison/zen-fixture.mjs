@@ -12,7 +12,7 @@ async function freePort(){const server=createServer();await new Promise(r=>serve
 export async function until(check,timeout=15000){const until=Date.now()+timeout;let last;while(Date.now()<until){try{const value=await check();if(value)return value;}catch(error){last=error;}await pause(100);}throw Error('Fixture deadline exceeded'+(last?': '+last.message:''));}
 export const value=result=>{if(result.isError)throw Error(result.content?.map(c=>c.text||'').join(' '));return JSON.parse(result.content.find(c=>c.type==='text').text);};
 export class ZenFixture {
- constructor(client,{kind='zen',headless=kind==='firefox',promptBehavior,allowSystemAccess=false}={}){this.client=client;this.kind=kind;this.headless=headless;this.promptBehavior=promptBehavior;this.allowSystemAccess=allowSystemAccess;this.extensionVersion=0;}
+ constructor(client,{kind='zen',headless=kind==='firefox',promptBehavior,allowSystemAccess=false,extension='packages/firefox-rs/extension'}={}){this.client=client;this.extension=extension;this.kind=kind;this.headless=headless;this.promptBehavior=promptBehavior;this.allowSystemAccess=allowSystemAccess;this.extensionVersion=0;}
  async call(name,args={}){if(name==='callisto_browser'&&args.action?.startsWith('fixture_'))return this.fixtureControl(args);return value(await this.client.callTool({name,arguments:args},{timeout:45000}));}
  async request(path,data,method){const response=await fetch(this.driverURL+path,{method:method??(data?'POST':'GET'),headers:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(30000)});const result=await response.json();if(!response.ok)throw Error(result.value?.message||'WebDriver request failed');return result.value;}
  async start(url){
@@ -60,7 +60,7 @@ with zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED) as z:
   if p.name=='background.js':data+=b'\\nasync function fixtureUIControl(args){if(args.action==="fixture_full_access")return setFullBrowserAccess(args.enabled===true);if(args.action==="fixture_hide_tab")return browser.tabs.hide(args.tab_id);if(args.action==="fixture_background_prepare"){const session=[...new Set(sessions.values())].find(s=>s.target!==null);if(!session)throw Error("No shared fixture tab");return session.startBackground(undefined,{allowWindowSetup:true});}throw Error("Unknown fixture control");}'
   if p.name=='background.js' and code:data+=('\\nsetTimeout(()=>pair('+json.dumps(code)+').catch(console.error),300);').encode()
   z.writestr(p.name,data)
-`,resolve('packages/firefox-rs/extension'),archive,JSON.stringify(code),String(this.extensionVersion)]).catch(error=>{throw Error('Fixture extension build failed: '+String(error.stderr||'archive creation failed').slice(0,300));});
+`,resolve(this.extension),archive,JSON.stringify(code),String(this.extensionVersion)]).catch(error=>{throw Error('Fixture extension build failed: '+String(error.stderr||'archive creation failed').slice(0,300));});
   await this.request(`/session/${this.session}/moz/addon/install`,{path:archive,temporary:true});
   await until(async()=>{const s=await this.call('callisto_status');return s.connected&&s;});
  }

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, copyFileSync, symlinkSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, copyFileSync, symlinkSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -55,9 +55,11 @@ function configuration(result, backend) {
 }
 
 test('default builds the Zen bridge and prints a launcher explicitly selecting zen', t => {
-  const f = fixture(t), result = f.run();
-  const server = configuration(result,'zen');
-  assert.equal(server.command, process.execPath);
+  const f = fixture(t), current = join(f.directory,'bin/node');
+  symlinkSync(realpathSync(process.execPath),current);
+  const result = f.run(), server = configuration(result,'zen');
+  // A versioned path would stop working after a Node upgrade.
+  assert.equal(server.command, current);
   assert.deepEqual(server.args, [join(f.directory,'data/callisto-zen/scripts/callisto.mjs'),'zen']);
   assert.ok(existsSync(join(f.directory,'data/callisto-zen/packages/firefox-rs/target/release/callisto-firefox-tab-mcp')));
   assert.equal(f.calls().filter(call=>call.name==='cargo').length,1);
@@ -104,7 +106,7 @@ for (const host of ['codex','claude','opencode']) test(`opt-in ${host} registrat
   const f = fixture(t), destination = join(f.directory,'install with spaces');
   const result = f.run(['--backend','firefox','--host',host],{CALLISTO_INSTALL_DIR:destination});
   configuration(result,'firefox');
-  const registration = f.calls().find(call=>call.name===host);
+  const registration = f.calls().find(call=>call.name===host && call.args.includes('add'));
   assert.ok(registration); assert.ok(registration.args.includes('callisto-firefox'));
   assert.ok(registration.args.includes(join(destination,'scripts/callisto.mjs')));
   assert.equal(registration.args.at(-1),'firefox');

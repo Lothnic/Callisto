@@ -79,7 +79,7 @@ consistent action contracts and new browser facilities.
 Main tools:
 
 - `callisto_extract` — typed rows from a CSS row selector plus field map; optional next-page pagination merges pages.
-- `callisto_run` runs up to 40 dependent steps in a 60-second budget. Use a scoped `wait_for` to verify a write and `read` to return its confirmation.
+- `callisto_run` runs up to 40 dependent steps in a 50-second budget. Use a scoped `wait_for` to verify a write and `read` to return its confirmation.
 - `callisto_batch`, `callisto_submit`, `callisto_page` — smaller dependent-action helpers.
 - `callisto_snapshot`, `callisto_find`, `callisto_scroll`, `callisto_screenshot`, `callisto_press`, `callisto_close`.
 - `callisto_browser` — tabs, windows, containers, cookies, bookmarks, history, downloads, screenshots.
@@ -129,7 +129,13 @@ and Unix socket. `CALLISTO_FIREFOX_STATE_DIR` overrides the directory for tests.
 The relay holds a file lock to prevent duplicate startup and keeps its endpoint
 and credential stable across restarts. `callisto-firefox-tab-mcp --stop-relay`
 stops it; a connected MCP proxy automatically starts a replacement. Close MCP
-clients first if you want it to remain stopped. `--relay` runs it in the
+clients first if you want it to remain stopped. One relay serves every host, so
+after an update the first new connection replaces an older relay that nobody
+else uses. If other hosts still use it, the old relay stays and the agent is told
+to close them or run `--stop-relay`. Relays built before this check existed
+always need one `--stop-relay`. After a relay start, the first call waits up to
+32 seconds for an already paired add-on. After a long break it can need about a
+minute; until then `callisto_status` reports `reconnecting: true`. `--relay` runs it in the
 foreground for diagnostics. This implementation currently supports Unix hosts.
 The stdio proxy survives a relay restart, reports interrupted requests without
 replaying them, and reconnects with the same pairing credential.
@@ -176,28 +182,27 @@ ref using `requestSubmit`, keeping browser validation and submit handlers. It
 provides a form path when a search icon is missing from the snapshot; it does
 not emulate a trusted Enter key.
 
-`callisto_batch` executes up to ten `navigate`, `fill_ref`, `click_ref`,
-`submit_ref`, `fill_role`, `click_role`, `submit_role` or `scroll` actions in
-order and returns one final snapshot. Role locators match an exact role/name,
+`callisto_batch` executes up to ten of the steps that `callisto_run` accepts, in
+order, and returns one final snapshot. Role locators match an exact role/name,
 wait up to two seconds for a missing control and reject multiple matches.
-Earlier actions are not rolled back. The batch has a ten-second deadline and
+Earlier actions are not rolled back. The batch has a 50-second budget and
 stops if control is revoked or moved to another tab. This reduces host-agent
 round trips; it does not remove the existing input stability checks.
 
 `callisto_extract` reads structured rows with a CSS row selector and a field
 map, optionally following a next-page control and merging pages. It returns
 typed rows rather than a snapshot, so counting and aggregation need one call.
-`callisto_run` executes up to 40 dependent steps in order: `navigate`,
-`click_ref`, `click_role`, `fill_ref`, `fill_role`, `submit_ref`, `submit_role`,
-`select_ref`, `select_role`, `check_ref`, `check_role`, `hover_ref`, `hover_role`,
-`press`, `scroll`, `wait`, `wait_for`, `read` and `extract`. Select uses `value`; check
+`callisto_run` executes up to 40 dependent steps in order: `navigate`, `click`,
+`fill`, `submit`, `select`, `check`, `hover`, `press`, `scroll`, `wait`,
+`wait_for`, `read` and `extract`. A target is a `ref`, or a `role` and `name`.
+The older names such as `fill_ref` and `click_role` are still accepted. Select uses `value`; check
 uses `checked`. Use submit for form submission: synthetic Enter does not invoke
 the browser's native form default. A run returns the last successful wait as
 `verification`, the last `passage` or `extraction` when requested, and a
 final snapshot if `snapshot:true`. In trusted mode, browser operations retain the same lease.
 Both tools use the same declarative interface as the Chromium
 backend and do not evaluate arbitrary page JavaScript. Steps stop at the first
-failure within a 60-second budget, and earlier steps are not rolled back.
+failure within a 50-second budget, and earlier steps are not rolled back.
 
 `wait_for` accepts `text` (up to 500 characters), a CSS `selector` with
 `state: "visible" | "hidden" | "attached" | "detached"` (default `visible`),
@@ -332,7 +337,8 @@ editing, shortcuts, Tab navigation and form submission are not emulated. Use
 fill or submit for those actions. Enable `callisto_input` for browser-mediated key defaults and trusted input.
 
 `callisto_handoff` shows a top-page banner and waits for the user's trusted click
-on Continue with agent, with a configurable 1–120 second timeout. Input is
+on Continue with agent, with a configurable 1–120 second timeout. The default is
+50 seconds, because several hosts end a tool call after 60. Input is
 blocked in that document while the banner is pending. Confirmation is not proof
 that the requested step succeeded; inspect afterward. Navigation can interrupt
 the handoff. Stop sharing removes the banner and rejects the wait. The banner

@@ -6,7 +6,12 @@ develop and measure it. This is a working plan, not a claim of Playwright or
 browse parity. The [original phased roadmap](docs/history/roadmap-2026.md) is
 preserved for historical context.
 
-## Current focus — 16 November 2026
+## Current focus — 29 December 2026
+
+The main priority is Zen, and Firefox, used reliably from any agent host. Chromium
+Mini, the Python harness, the site and the benchmarks come after that and stay.
+
+## Earlier focus — 16 November 2026
 
 The current work prioritizes concurrent human/agent use in Zen, alongside input,
 useful observations, recovery and network inspection. The next milestone now includes a Linux alpha, persistent-profile
