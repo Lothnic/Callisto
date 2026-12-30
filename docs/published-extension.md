@@ -22,6 +22,13 @@ The store version, **0.3.1**, adds the Callisto orbital icons for the toolbar
 and add-on manager.
 The same icons are in `packages/firefox-rs/extension/` for the store listing.
 
+Version **0.4.0** in this repository reads and uses frames, closed shadow roots
+and text inside web components, returns what an action changed, and keeps a tab
+shared when a page does not load. The [changelog](../CHANGELOG.md) has the full
+list. The store page shows which version is available. The add-on and the bridge
+can be updated in either order: the current bridge works with 0.3.1, and 0.4.0
+works with older bridges. The new features need both.
+
 ## Install and connect
 
 1. Install the add-on from Mozilla Add-ons in Firefox or a compatible Zen build.
