@@ -193,18 +193,32 @@ fn validate_operation(op: &str, schema: &Value, input: &Value, path: &str) -> Re
     Ok(())
 }
 
+/// Names that agents use for a field of another operation, and mean the same by.
+const ALIASES: [(&str, &str, &str); 7] = [
+    ("fill", "text", "value"),
+    ("run", "actions", "steps"),
+    ("batch", "steps", "actions"),
+    // tabs_list returns it as id.
+    ("browser", "id", "tab_id"),
+    ("wait", "duration", "ms"),
+    ("wait", "timeout", "ms"),
+    ("wait", "timeout_ms", "ms"),
+];
 fn alias_value(op: &str, input: &mut Value, path: &str) -> Result<()> {
-    if op == "fill" {
-        if let Some(text) = input.get("text").cloned() {
-            if input.get("value").is_some_and(|value| value != &text) {
-                return Err(invalid(
-                    &format!("{path}.value"),
-                    "conflicting value and legacy text; use value",
-                ));
-            }
-            input.as_object_mut().unwrap().remove("text");
-            input["value"] = text;
+    let Some(fields) = input.as_object_mut() else {
+        return Ok(());
+    };
+    for (_, alias, field) in ALIASES.iter().filter(|(owner, ..)| *owner == op) {
+        let Some(given) = fields.remove(*alias) else {
+            continue;
+        };
+        if fields.get(*field).is_some_and(|value| value != &given) {
+            return Err(invalid(
+                &format!("{path}.{field}"),
+                format!("conflicting {field} and {alias}; use {field}"),
+            ));
         }
+        fields.insert((*field).into(), given);
     }
     Ok(())
 }
@@ -345,6 +359,24 @@ mod tests {
         assert_eq!(
             run["steps"][0],
             json!({"action":"fill","ref":"ax-1","value":"hello"})
+        );
+        let select = json!({"action":"tab_select","id":5});
+        assert_eq!(
+            normalize("callisto_browser", &select).unwrap(),
+            json!({"action":"tab_select","tab_id":5})
+        );
+        let steps = json!([{"action":"wait","duration":300}]);
+        assert_eq!(
+            normalize("callisto_run", &json!({"actions":steps})).unwrap(),
+            json!({"steps":[{"action":"wait","ms":300}]})
+        );
+        assert_eq!(
+            normalize(
+                "callisto_batch",
+                &json!({"steps":[{"action":"click","ref":"ax-1"}]})
+            )
+            .unwrap()["actions"][0]["action"],
+            "click"
         );
         for (name, args, field) in [
             (
