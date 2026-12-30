@@ -704,3 +704,19 @@ test('a frame asks its parent document about a point, and only while the tab is 
   await listener({type:'stop'});
   assert.match((await ask(42)).error,/Sharing stopped/);
 });
+
+test('a page that does not load keeps the tab, and only navigation is left',async()=>{
+  const {call,browser,updateListener,domListener}=await framedFixture(),open=browser.tabs.executeScript;
+  const load=async failure=>{
+    browser.tabs.executeScript=async(...args)=>{if(failure)throw Error(failure);return open(...args);};
+    updateListener(42,{status:'loading'});domListener({tabId:42,frameId:0});await new Promise(done=>setTimeout(done,5));
+  };
+  await load('Missing host permission for the tab');
+  assert.match((await call('snapshot')).error,/did not load.*still shared/);
+  assert.equal((await call('status')).result.sharing,true);
+  assert.equal((await call('navigate',{value:'https://example.test/again'})).result.navigationStarted,true);
+  await load(null);
+  assert.equal((await call('snapshot')).error,undefined);
+  await load('Another failure');
+  assert.equal((await call('status')).result.sharing,false);
+});

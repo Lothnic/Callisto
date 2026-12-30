@@ -16,6 +16,9 @@
 - Read and use controls in closed shadow roots.
 - Return what an action changed on the page, or the start of the new document, so that most actions need no snapshot afterwards.
 - Leave out snapshot lines that only repeat the lines inside them.
+- Read text inside web components with `read`, `find`, `wait_for` and `extract`.
+- Keep a tab shared when a page does not load, and let the agent navigate again.
+- Accept `actions` for the steps of a run, `id` for a tab and `duration` for a wait, and show the fields of common operations in the compact tool description.
 - In Zen, share the right tab of a new window and stop waiting 30 seconds for a viewport reset that Zen never confirms.
 
 ### Firefox and Zen runtime

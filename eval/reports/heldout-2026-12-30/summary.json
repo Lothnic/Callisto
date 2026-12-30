@@ -1,0 +1,1364 @@
+{
+ "schema": "callisto.heldout-summary.v1",
+ "suites": {
+  "heldout": {
+   "note": "First and only run of the held-out lookups",
+   "model": "gpt-6-luna",
+   "reasoning_effort": "high",
+   "source_revision": "e4eac58a0c7766c326d55710b373c40f1d750001",
+   "zen_version": "1.28b",
+   "runtime_sha256": "30a09f34ada062f3465de73c14b94dceb04620cbb6898a74de84ee2649e5b81f",
+   "browse_cli": "0.5.3",
+   "browse_extension_version": "0.5.3",
+   "codex": "codex-cli 0.180.0",
+   "totals": {
+    "zen": {
+     "runs": 16,
+     "passed": 11,
+     "facts_correct": 15,
+     "tool_calls": 111,
+     "tool_failures": 10,
+     "input_tokens": 1947082,
+     "uncached_input_tokens": 237629,
+     "output_tokens": 14507,
+     "median_seconds": 39.2
+    },
+    "browse": {
+     "runs": 16,
+     "passed": 13,
+     "facts_correct": 15,
+     "tool_calls": 137,
+     "tool_failures": 14,
+     "input_tokens": 3355850,
+     "uncached_input_tokens": 343037,
+     "output_tokens": 28422,
+     "median_seconds": 53.8
+    }
+   },
+   "runs": [
+    {
+     "engine": "zen",
+     "task": "crates-ripgrep",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 39204.464165000005,
+     "usage": {
+      "input_tokens": 133364,
+      "cached_input_tokens": 114616,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 873,
+      "reasoning_output_tokens": 369
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 26241,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "crates-ripgrep",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 76881.95022900001,
+     "usage": {
+      "input_tokens": 336541,
+      "cached_input_tokens": 303762,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1863,
+      "reasoning_output_tokens": 907
+     },
+     "tool_calls": 11,
+     "tool_failures": 1,
+     "response_bytes": 33360,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "rfc-9110",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 54984.22455499999,
+     "usage": {
+      "input_tokens": 226372,
+      "cached_input_tokens": 202507,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1662,
+      "reasoning_output_tokens": 793
+     },
+     "tool_calls": 8,
+     "tool_failures": 2,
+     "response_bytes": 7210,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "rfc-9110",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 51025.86079200002,
+     "usage": {
+      "input_tokens": 119511,
+      "cached_input_tokens": 100289,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 794,
+      "reasoning_output_tokens": 207
+     },
+     "tool_calls": 7,
+     "tool_failures": 1,
+     "response_bytes": 27957,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "openlibrary-work",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 62349.10140300001,
+     "usage": {
+      "input_tokens": 194458,
+      "cached_input_tokens": 171431,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1351,
+      "reasoning_output_tokens": 619
+     },
+     "tool_calls": 9,
+     "tool_failures": 1,
+     "response_bytes": 37105,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "openlibrary-work",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 65746.50150899997,
+     "usage": {
+      "input_tokens": 140203,
+      "cached_input_tokens": 128242,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1845,
+      "reasoning_output_tokens": 907
+     },
+     "tool_calls": 8,
+     "tool_failures": 1,
+     "response_bytes": 19390,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "gutenberg-frankenstein",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 52575.93012999999,
+     "usage": {
+      "input_tokens": 121665,
+      "cached_input_tokens": 106729,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1662,
+      "reasoning_output_tokens": 779
+     },
+     "tool_calls": 7,
+     "tool_failures": 0,
+     "response_bytes": 10739,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "gutenberg-frankenstein",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 33469.67762999999,
+     "usage": {
+      "input_tokens": 113872,
+      "cached_input_tokens": 104313,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 783,
+      "reasoning_output_tokens": 241
+     },
+     "tool_calls": 7,
+     "tool_failures": 1,
+     "response_bytes": 21125,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "nvd-log4shell",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 49455.40102700004,
+     "usage": {
+      "input_tokens": 151430,
+      "cached_input_tokens": 132747,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1189,
+      "reasoning_output_tokens": 496
+     },
+     "tool_calls": 9,
+     "tool_failures": 1,
+     "response_bytes": 24730,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "nvd-log4shell",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 48553.59076500003,
+     "usage": {
+      "input_tokens": 164069,
+      "cached_input_tokens": 139047,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1537,
+      "reasoning_output_tokens": 803
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 14488,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "caniuse-subgrid",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 111294.26245400007,
+     "usage": {
+      "input_tokens": 470981,
+      "cached_input_tokens": 438817,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3594,
+      "reasoning_output_tokens": 1455
+     },
+     "tool_calls": 20,
+     "tool_failures": 2,
+     "response_bytes": 54374,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "caniuse-subgrid",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 51961.08274599991,
+     "usage": {
+      "input_tokens": 144603,
+      "cached_input_tokens": 124161,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1641,
+      "reasoning_output_tokens": 1119
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 156666,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "wcag-target-size",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 22257.839527999982,
+     "usage": {
+      "input_tokens": 82827,
+      "cached_input_tokens": 67048,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 522,
+      "reasoning_output_tokens": 131
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 8116,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "wcag-target-size",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 36606.953053000034,
+     "usage": {
+      "input_tokens": 107621,
+      "cached_input_tokens": 87244,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1350,
+      "reasoning_output_tokens": 845
+     },
+     "tool_calls": 4,
+     "tool_failures": 1,
+     "response_bytes": 2310,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "sqlite-limits",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 60419.533467,
+     "usage": {
+      "input_tokens": 199778,
+      "cached_input_tokens": 176529,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1473,
+      "reasoning_output_tokens": 522
+     },
+     "tool_calls": 8,
+     "tool_failures": 1,
+     "response_bytes": 9595,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "sqlite-limits",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 27203.214339999948,
+     "usage": {
+      "input_tokens": 65446,
+      "cached_input_tokens": 52628,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 534,
+      "reasoning_output_tokens": 220
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 8724,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "crates-ripgrep",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 51944.86268400005,
+     "usage": {
+      "input_tokens": 217347,
+      "cached_input_tokens": 197443,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1352,
+      "reasoning_output_tokens": 491
+     },
+     "tool_calls": 7,
+     "tool_failures": 0,
+     "response_bytes": 20533,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "crates-ripgrep",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 42021.0107920001,
+     "usage": {
+      "input_tokens": 164908,
+      "cached_input_tokens": 151358,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 981,
+      "reasoning_output_tokens": 366
+     },
+     "tool_calls": 9,
+     "tool_failures": 1,
+     "response_bytes": 32573,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "rfc-9110",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 26312.12241099996,
+     "usage": {
+      "input_tokens": 59071,
+      "cached_input_tokens": 51342,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 630,
+      "reasoning_output_tokens": 294
+     },
+     "tool_calls": 3,
+     "tool_failures": 0,
+     "response_bytes": 15031,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "rfc-9110",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 48002.794720000005,
+     "usage": {
+      "input_tokens": 124004,
+      "cached_input_tokens": 116248,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1535,
+      "reasoning_output_tokens": 757
+     },
+     "tool_calls": 7,
+     "tool_failures": 2,
+     "response_bytes": 12854,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "openlibrary-work",
+     "round": 1,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 170877.4975729999,
+     "usage": {
+      "input_tokens": 316920,
+      "cached_input_tokens": 290095,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2038,
+      "reasoning_output_tokens": 933
+     },
+     "tool_calls": 12,
+     "tool_failures": 3,
+     "response_bytes": 48099,
+     "facts_correct": false
+    },
+    {
+     "engine": "zen",
+     "task": "openlibrary-work",
+     "round": 1,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 37804.845825999975,
+     "usage": {
+      "input_tokens": 71444,
+      "cached_input_tokens": 60492,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 570,
+      "reasoning_output_tokens": 239
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 2454,
+     "facts_correct": false
+    },
+    {
+     "engine": "zen",
+     "task": "gutenberg-frankenstein",
+     "round": 1,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 33975.72484500008,
+     "usage": {
+      "input_tokens": 102549,
+      "cached_input_tokens": 85827,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 827,
+      "reasoning_output_tokens": 315
+     },
+     "tool_calls": 6,
+     "tool_failures": 1,
+     "response_bytes": 20525,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "gutenberg-frankenstein",
+     "round": 1,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 64690.73177299998,
+     "usage": {
+      "input_tokens": 184607,
+      "cached_input_tokens": 162276,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1880,
+      "reasoning_output_tokens": 802
+     },
+     "tool_calls": 9,
+     "tool_failures": 0,
+     "response_bytes": 25571,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "nvd-log4shell",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 43821.828943000175,
+     "usage": {
+      "input_tokens": 153716,
+      "cached_input_tokens": 124637,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1389,
+      "reasoning_output_tokens": 651
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 26529,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "nvd-log4shell",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 41455.383735000156,
+     "usage": {
+      "input_tokens": 138206,
+      "cached_input_tokens": 128776,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 970,
+      "reasoning_output_tokens": 329
+     },
+     "tool_calls": 8,
+     "tool_failures": 1,
+     "response_bytes": 24637,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "caniuse-subgrid",
+     "round": 1,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 60970.18972100015,
+     "usage": {
+      "input_tokens": 209024,
+      "cached_input_tokens": 188395,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1616,
+      "reasoning_output_tokens": 916
+     },
+     "tool_calls": 12,
+     "tool_failures": 2,
+     "response_bytes": 28412,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "caniuse-subgrid",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 96180.42214800022,
+     "usage": {
+      "input_tokens": 254503,
+      "cached_input_tokens": 231971,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2756,
+      "reasoning_output_tokens": 1322
+     },
+     "tool_calls": 14,
+     "tool_failures": 0,
+     "response_bytes": 239856,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "wcag-target-size",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 40152.793682000134,
+     "usage": {
+      "input_tokens": 184963,
+      "cached_input_tokens": 167981,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1183,
+      "reasoning_output_tokens": 385
+     },
+     "tool_calls": 6,
+     "tool_failures": 1,
+     "response_bytes": 10096,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "wcag-target-size",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 24957.64510000008,
+     "usage": {
+      "input_tokens": 67365,
+      "cached_input_tokens": 63793,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 478,
+      "reasoning_output_tokens": 141
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 8127,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "sqlite-limits",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 39122.10610600002,
+     "usage": {
+      "input_tokens": 129004,
+      "cached_input_tokens": 112237,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 748,
+      "reasoning_output_tokens": 235
+     },
+     "tool_calls": 8,
+     "tool_failures": 1,
+     "response_bytes": 21080,
+     "facts_correct": true
+    },
+    {
+     "engine": "browse",
+     "task": "sqlite-limits",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 48035.546097999904,
+     "usage": {
+      "input_tokens": 152560,
+      "cached_input_tokens": 139285,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1303,
+      "reasoning_output_tokens": 628
+     },
+     "tool_calls": 6,
+     "tool_failures": 0,
+     "response_bytes": 9721,
+     "facts_correct": true
+    }
+   ]
+  },
+  "account": {
+   "note": "Account writes, tasks known since November",
+   "model": "gpt-6-luna",
+   "reasoning_effort": "high",
+   "source_revision": "e4eac58a0c7766c326d55710b373c40f1d750001",
+   "zen_version": "1.28b",
+   "runtime_sha256": "30a09f34ada062f3465de73c14b94dceb04620cbb6898a74de84ee2649e5b81f",
+   "browse_cli": "0.5.3",
+   "browse_extension_version": "0.5.3",
+   "codex": "codex-cli 0.180.0",
+   "totals": {
+    "zen": {
+     "runs": 6,
+     "passed": 6,
+     "tool_calls": 61,
+     "tool_failures": 4,
+     "input_tokens": 868114,
+     "uncached_input_tokens": 70541,
+     "output_tokens": 6441,
+     "median_seconds": 44.0
+    },
+    "browse": {
+     "runs": 6,
+     "passed": 6,
+     "tool_calls": 37,
+     "tool_failures": 0,
+     "input_tokens": 904140,
+     "uncached_input_tokens": 95214,
+     "output_tokens": 7054,
+     "median_seconds": 41.1
+    }
+   },
+   "runs": [
+    {
+     "engine": "zen",
+     "task": "preferences",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 41536.899737,
+     "usage": {
+      "input_tokens": 137914,
+      "cached_input_tokens": 123720,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1118,
+      "reasoning_output_tokens": 566
+     },
+     "tool_calls": 10,
+     "tool_failures": 1,
+     "response_bytes": 12047
+    },
+    {
+     "engine": "browse",
+     "task": "preferences",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 49833.069419,
+     "usage": {
+      "input_tokens": 113490,
+      "cached_input_tokens": 99076,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1587,
+      "reasoning_output_tokens": 903
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 1960
+    },
+    {
+     "engine": "browse",
+     "task": "return",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 42813.549132000015,
+     "usage": {
+      "input_tokens": 222840,
+      "cached_input_tokens": 200134,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 981,
+      "reasoning_output_tokens": 400
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 3744
+    },
+    {
+     "engine": "zen",
+     "task": "return",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 47298.219509999995,
+     "usage": {
+      "input_tokens": 111785,
+      "cached_input_tokens": 98595,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1199,
+      "reasoning_output_tokens": 733
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 7245
+    },
+    {
+     "engine": "zen",
+     "task": "receipt-tabs",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 46479.476998,
+     "usage": {
+      "input_tokens": 188433,
+      "cached_input_tokens": 174116,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1163,
+      "reasoning_output_tokens": 464
+     },
+     "tool_calls": 14,
+     "tool_failures": 1,
+     "response_bytes": 10259
+    },
+    {
+     "engine": "browse",
+     "task": "receipt-tabs",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 39361.00072099999,
+     "usage": {
+      "input_tokens": 174585,
+      "cached_input_tokens": 152958,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1132,
+      "reasoning_output_tokens": 523
+     },
+     "tool_calls": 6,
+     "tool_failures": 0,
+     "response_bytes": 1544
+    },
+    {
+     "engine": "browse",
+     "task": "preferences",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 33847.50789499999,
+     "usage": {
+      "input_tokens": 73046,
+      "cached_input_tokens": 59483,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1045,
+      "reasoning_output_tokens": 565
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 1788
+    },
+    {
+     "engine": "zen",
+     "task": "preferences",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 34318.406238000025,
+     "usage": {
+      "input_tokens": 138409,
+      "cached_input_tokens": 129262,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 748,
+      "reasoning_output_tokens": 297
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 10300
+    },
+    {
+     "engine": "zen",
+     "task": "return",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 41565.56281000003,
+     "usage": {
+      "input_tokens": 132873,
+      "cached_input_tokens": 126740,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 984,
+      "reasoning_output_tokens": 435
+     },
+     "tool_calls": 9,
+     "tool_failures": 0,
+     "response_bytes": 8181
+    },
+    {
+     "engine": "browse",
+     "task": "return",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 44963.91358999995,
+     "usage": {
+      "input_tokens": 195637,
+      "cached_input_tokens": 180858,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1304,
+      "reasoning_output_tokens": 707
+     },
+     "tool_calls": 7,
+     "tool_failures": 0,
+     "response_bytes": 3182
+    },
+    {
+     "engine": "browse",
+     "task": "receipt-tabs",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 38137.441676999966,
+     "usage": {
+      "input_tokens": 124542,
+      "cached_input_tokens": 116417,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1005,
+      "reasoning_output_tokens": 460
+     },
+     "tool_calls": 7,
+     "tool_failures": 0,
+     "response_bytes": 2694
+    },
+    {
+     "engine": "zen",
+     "task": "receipt-tabs",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 52156.051070000045,
+     "usage": {
+      "input_tokens": 158700,
+      "cached_input_tokens": 145140,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1229,
+      "reasoning_output_tokens": 568
+     },
+     "tool_calls": 12,
+     "tool_failures": 2,
+     "response_bytes": 7874
+    }
+   ]
+  },
+  "dev-lookup": {
+   "note": "Development check after fixes, same lookups, Callisto only",
+   "model": "gpt-6-luna",
+   "reasoning_effort": "high",
+   "source_revision": "a0506c0fa9eebe5a60b617c939e457159f554c50",
+   "zen_version": "1.28b",
+   "runtime_sha256": "d9a6c6d1be65259f5e1bd595f9c4f46f42eb3a461f139723e57aa5479a532995",
+   "browse_cli": null,
+   "browse_extension_version": null,
+   "codex": "codex-cli 0.180.0",
+   "totals": {
+    "zen": {
+     "runs": 16,
+     "passed": 11,
+     "facts_correct": 14,
+     "tool_calls": 97,
+     "tool_failures": 4,
+     "input_tokens": 1686713,
+     "uncached_input_tokens": 183650,
+     "output_tokens": 12990,
+     "median_seconds": 35.6
+    }
+   },
+   "runs": [
+    {
+     "engine": "zen",
+     "task": "crates-ripgrep",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 43755.286364,
+     "usage": {
+      "input_tokens": 190224,
+      "cached_input_tokens": 173124,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 816,
+      "reasoning_output_tokens": 216
+     },
+     "tool_calls": 10,
+     "tool_failures": 0,
+     "response_bytes": 44782,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "rfc-9110",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 40247.560332999994,
+     "usage": {
+      "input_tokens": 88525,
+      "cached_input_tokens": 78355,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 852,
+      "reasoning_output_tokens": 431
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 21219,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "openlibrary-work",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 30634.148650999996,
+     "usage": {
+      "input_tokens": 104550,
+      "cached_input_tokens": 97645,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 805,
+      "reasoning_output_tokens": 436
+     },
+     "tool_calls": 6,
+     "tool_failures": 2,
+     "response_bytes": 2617,
+     "facts_correct": false
+    },
+    {
+     "engine": "zen",
+     "task": "gutenberg-frankenstein",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 36408.464687000014,
+     "usage": {
+      "input_tokens": 73507,
+      "cached_input_tokens": 58353,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 851,
+      "reasoning_output_tokens": 451
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 14587,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "nvd-log4shell",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 43496.854949,
+     "usage": {
+      "input_tokens": 163640,
+      "cached_input_tokens": 141513,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 905,
+      "reasoning_output_tokens": 320
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 26565,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "caniuse-subgrid",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 44951.32412800001,
+     "usage": {
+      "input_tokens": 136819,
+      "cached_input_tokens": 125637,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1103,
+      "reasoning_output_tokens": 584
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 21794,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "wcag-target-size",
+     "round": 0,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 32274.268920000002,
+     "usage": {
+      "input_tokens": 79127,
+      "cached_input_tokens": 75172,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 699,
+      "reasoning_output_tokens": 311
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 8250,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "sqlite-limits",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 29539.987148999993,
+     "usage": {
+      "input_tokens": 80268,
+      "cached_input_tokens": 65924,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 588,
+      "reasoning_output_tokens": 204
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 12809,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "crates-ripgrep",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 40679.31846400001,
+     "usage": {
+      "input_tokens": 136263,
+      "cached_input_tokens": 124480,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 979,
+      "reasoning_output_tokens": 394
+     },
+     "tool_calls": 8,
+     "tool_failures": 0,
+     "response_bytes": 27889,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "rfc-9110",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 23644.376298000047,
+     "usage": {
+      "input_tokens": 44115,
+      "cached_input_tokens": 38124,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 549,
+      "reasoning_output_tokens": 274
+     },
+     "tool_calls": 2,
+     "tool_failures": 0,
+     "response_bytes": 9867,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "openlibrary-work",
+     "round": 1,
+     "success": false,
+     "outcome": "agent_failure",
+     "task_elapsed_ms": 27109.95630999998,
+     "usage": {
+      "input_tokens": 104481,
+      "cached_input_tokens": 97511,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 589,
+      "reasoning_output_tokens": 232
+     },
+     "tool_calls": 6,
+     "tool_failures": 2,
+     "response_bytes": 2618,
+     "facts_correct": false
+    },
+    {
+     "engine": "zen",
+     "task": "gutenberg-frankenstein",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 28309.807008999982,
+     "usage": {
+      "input_tokens": 73642,
+      "cached_input_tokens": 65729,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 812,
+      "reasoning_output_tokens": 434
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 14537,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "nvd-log4shell",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 38556.507316,
+     "usage": {
+      "input_tokens": 95173,
+      "cached_input_tokens": 88824,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 886,
+      "reasoning_output_tokens": 380
+     },
+     "tool_calls": 6,
+     "tool_failures": 0,
+     "response_bytes": 9776,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "caniuse-subgrid",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 45007.34756299999,
+     "usage": {
+      "input_tokens": 154272,
+      "cached_input_tokens": 138288,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1093,
+      "reasoning_output_tokens": 496
+     },
+     "tool_calls": 10,
+     "tool_failures": 0,
+     "response_bytes": 15412,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "wcag-target-size",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 30704.44810400001,
+     "usage": {
+      "input_tokens": 81361,
+      "cached_input_tokens": 68086,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 912,
+      "reasoning_output_tokens": 485
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 9193,
+     "facts_correct": true
+    },
+    {
+     "engine": "zen",
+     "task": "sqlite-limits",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 34819.864109999966,
+     "usage": {
+      "input_tokens": 80746,
+      "cached_input_tokens": 66298,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 551,
+      "reasoning_output_tokens": 160
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 13278,
+     "facts_correct": true
+    }
+   ]
+  },
+  "dev-account": {
+   "note": "Development check after fixes, Callisto only",
+   "model": "gpt-6-luna",
+   "reasoning_effort": "high",
+   "source_revision": "a0506c0fa9eebe5a60b617c939e457159f554c50",
+   "zen_version": "1.28b",
+   "runtime_sha256": "d9a6c6d1be65259f5e1bd595f9c4f46f42eb3a461f139723e57aa5479a532995",
+   "browse_cli": null,
+   "browse_extension_version": null,
+   "codex": "codex-cli 0.180.0",
+   "totals": {
+    "zen": {
+     "runs": 6,
+     "passed": 6,
+     "tool_calls": 47,
+     "tool_failures": 2,
+     "input_tokens": 670819,
+     "uncached_input_tokens": 47207,
+     "output_tokens": 5453,
+     "median_seconds": 30.8
+    }
+   },
+   "runs": [
+    {
+     "engine": "zen",
+     "task": "preferences",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 27856.597928999996,
+     "usage": {
+      "input_tokens": 73025,
+      "cached_input_tokens": 68543,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 788,
+      "reasoning_output_tokens": 455
+     },
+     "tool_calls": 4,
+     "tool_failures": 0,
+     "response_bytes": 3540
+    },
+    {
+     "engine": "zen",
+     "task": "return",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 33675.298419,
+     "usage": {
+      "input_tokens": 87312,
+      "cached_input_tokens": 74801,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 831,
+      "reasoning_output_tokens": 428
+     },
+     "tool_calls": 6,
+     "tool_failures": 0,
+     "response_bytes": 5500
+    },
+    {
+     "engine": "zen",
+     "task": "receipt-tabs",
+     "round": 0,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 44307.597608,
+     "usage": {
+      "input_tokens": 147476,
+      "cached_input_tokens": 141608,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1033,
+      "reasoning_output_tokens": 429
+     },
+     "tool_calls": 11,
+     "tool_failures": 1,
+     "response_bytes": 7175
+    },
+    {
+     "engine": "zen",
+     "task": "preferences",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 26476.716145,
+     "usage": {
+      "input_tokens": 51093,
+      "cached_input_tokens": 47335,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 404,
+      "reasoning_output_tokens": 151
+     },
+     "tool_calls": 3,
+     "tool_failures": 0,
+     "response_bytes": 2736
+    },
+    {
+     "engine": "zen",
+     "task": "return",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 26783.001095000014,
+     "usage": {
+      "input_tokens": 74997,
+      "cached_input_tokens": 62803,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 717,
+      "reasoning_output_tokens": 364
+     },
+     "tool_calls": 5,
+     "tool_failures": 0,
+     "response_bytes": 5163
+    },
+    {
+     "engine": "zen",
+     "task": "receipt-tabs",
+     "round": 1,
+     "success": true,
+     "outcome": "passed",
+     "task_elapsed_ms": 59614.115476999985,
+     "usage": {
+      "input_tokens": 236916,
+      "cached_input_tokens": 228522,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1680,
+      "reasoning_output_tokens": 663
+     },
+     "tool_calls": 18,
+     "tool_failures": 1,
+     "response_bytes": 13706
+    }
+   ]
+  }
+ }
+}

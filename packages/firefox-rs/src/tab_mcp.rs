@@ -481,8 +481,13 @@ async fn call_tool(bridge: &Bridge, session_id: u64, name: &str, args: &Value) -
             let left = Duration::from_secs(57).saturating_sub(started.elapsed());
             let work = page_after(bridge, session_id);
             // The action is done. Without this report the agent takes a snapshot instead.
-            if let Ok(Ok(page)) = tokio::time::timeout(left.min(Duration::from_secs(8)), work).await
-            {
+            let page = match tokio::time::timeout(left.min(Duration::from_secs(8)), work).await {
+                Ok(Err(error)) if error.to_string().contains("did not load") => {
+                    Some(json!({"error":error.to_string()}))
+                }
+                other => other.ok().and_then(Result::ok),
+            };
+            if let Some(page) = page {
                 if let Some(feedback) = result["feedback"].as_object_mut() {
                     feedback.remove("needs_observation");
                 }
