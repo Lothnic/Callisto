@@ -26,13 +26,31 @@
     if (marked && !hasTitleMarker(document.title)) document.title = titlePrefix + document.title;
   });
   function mark() {
+    if (window !== window.top) return;
     marked = true;
     if (!hasTitleMarker(document.title)) document.title = titlePrefix + document.title;
     titleObserver.observe(document.head,{childList:true,subtree:true,characterData:true});
   }
   function unmark() {
+    if (window !== window.top) return;
     marked = false; titleObserver.disconnect();
     document.title = withoutTitleMarker(document.title);
+  }
+  // Firefox shows closed shadow roots to extensions.
+  const shadow = el => el?.openOrClosedShadowRoot ?? el?.shadowRoot ?? null;
+  const frameIdOf = target => browser.runtime.getFrameId?.(target) ?? -1;
+  function focusedElement() {
+    let el=document.activeElement;
+    while(shadow(el)?.activeElement)el=shadow(el).activeElement;
+    return el;
+  }
+  function deepest(hit,x,y) {
+    while(shadow(hit)){
+      const inner=shadow(hit).elementFromPoint(x,y);
+      if(!inner || inner===hit)break;
+      hit=inner;
+    }
+    return hit;
   }
   function newRef() {
     const bits = crypto.getRandomValues(new Uint32Array(2));
@@ -78,13 +96,7 @@
     const box=el.getBoundingClientRect();
     const x=Math.max(0,box.left)+(Math.min(innerWidth,box.right)-Math.max(0,box.left))/2;
     const y=Math.max(0,box.top)+(Math.min(innerHeight,box.bottom)-Math.max(0,box.top))/2;
-    let hit=document.elementFromPoint(x,y);
-    while(hit?.shadowRoot){
-      const inner=hit.shadowRoot.elementFromPoint(x,y);
-      if(!inner || inner===hit)break;
-      hit=inner;
-    }
-    return {x,y,received:composedContains(el,hit)};
+    return {x,y,received:composedContains(el,deepest(document.elementFromPoint(x,y),x,y))};
   }
   function name(el) {
     const labelled = el.getAttribute('aria-labelledby');
@@ -99,13 +111,13 @@
   function* elements(root, selector) {
     for (const el of root.querySelectorAll('*')) {
       if (el.matches(selector)) yield el;
-      if (el.shadowRoot) yield* elements(el.shadowRoot, selector);
+      if (shadow(el)) yield* elements(shadow(el), selector);
     }
   }
   function queryDeep(root,selector) {
     const matches=[...root.querySelectorAll(selector)];
-    if(root.shadowRoot)matches.push(...queryDeep(root.shadowRoot,selector));
-    for(const el of root.querySelectorAll('*'))if(el.shadowRoot)matches.push(...queryDeep(el.shadowRoot,selector));
+    if(root.nodeType===Node.ELEMENT_NODE && shadow(root))matches.push(...queryDeep(shadow(root),selector));
+    for(const el of root.querySelectorAll('*'))if(shadow(el))matches.push(...queryDeep(shadow(el),selector));
     return matches;
   }
   function clearPreparedInput(){
@@ -128,7 +140,7 @@
     clearPreparedInput();
     let el;
     if(args.action==='press'){
-      el=document.activeElement;while(el?.shadowRoot?.activeElement)el=el.shadowRoot.activeElement;
+      el=focusedElement();
       if(!el || el===document.body)throw new Error('Focus a control before pressing a key.');
     }else if(args.action!=='bind'){
       if(args.ref)el=current.get(args.ref);
@@ -171,23 +183,52 @@
       if(select_steps<0 || select_steps>200)throw new Error('No supported enabled select option.');
     }
     const point=el?await actionable(reference(el),args.action==='fill'?'fill':'click',deadline):null;
+    // An older bridge would send these coordinates to the page instead of the frame.
+    if(el && ownInput && args.frame_input!==true)throw new Error('Trusted input in a frame of another site needs a newer Callisto bridge.');
     if(el)el.setAttribute('data-callisto-target',args.nonce);
     document.documentElement.setAttribute('data-callisto-lease',args.nonce);
     preparedInput={...args,el,lease,submit_via,select_steps,dropTarget};
-    const pointInTop=(target=el)=>{
+    const inputPoint=(target=el)=>{
       const rect=target.getBoundingClientRect();let x=Math.max(0,rect.left)+(Math.min(innerWidth,rect.right)-Math.max(0,rect.left))/2,y=Math.max(0,rect.top)+(Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top))/2,view=window;
-      while(view!==view.top){const host=view.frameElement,r=host.getBoundingClientRect();x+=r.left+host.clientLeft;y+=r.top+host.clientTop;view=host.ownerDocument.defaultView;}
+      if(!ownInput)for(let host;view!==view.top;view=host.ownerDocument.defaultView){host=view.frameElement;const r=host.getBoundingClientRect();x+=r.left+host.clientLeft;y+=r.top+host.clientTop;}
       return {x,y};
     };
-    const coordinates=point?pointInTop():{};
-    if(dropTarget){const drop=pointInTop(dropTarget);coordinates.target_x=drop.x;coordinates.target_y=drop.y;}
-    preparedInput.pointInTop=pointInTop;
-    return {nonce:args.nonce,url:location.href,action:args.action,...coordinates,submit_via,select_steps,...(args.action==='select'?{value:args.value}:{}),skip:args.action==='check' && el.checked===args.checked};
+    const coordinates=point?inputPoint():{};
+    if(dropTarget){const drop=inputPoint(dropTarget);coordinates.target_x=drop.x;coordinates.target_y=drop.y;}
+    preparedInput.inputPoint=inputPoint;
+    return {nonce:args.nonce,url:location.href,action:args.action,...coordinates,frame_input:Boolean(el) && ownInput,submit_via,select_steps,...(args.action==='select'?{value:args.value}:{}),skip:args.action==='check' && el.checked===args.checked};
   }
   let snapshotCache=null,diffBaselines=new Map(),snapshotRevision=0,domVersion=0;
   const feedback=()=>({url:location.href,title:withoutTitleMarker(document.title),document_revision:documentRevision,dom_version:domVersion,needs_observation:true});
   const documentRevision=newRef();
   new MutationObserver(records=>{if(records.some(record=>record.type!=='attributes' || !record.attributeName?.startsWith('data-callisto-')))domVersion++;}).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true});
+  const visibleFrames=()=>queryDeep(document,'iframe,frame').filter(el=>{const box=el.getBoundingClientRect();return box.width>=20 && box.height>=20 && visible(el);});
+  // A child frame in a snapshot: its header and, indented, what its own script captured.
+  function frameLines(el,captured,query){
+    const id=frameIdOf(el),content=captured?.[id];
+    let address='';try{const {protocol,host}=new URL(el.src);if(protocol.startsWith('http'))address=host;}catch{}
+    const label=clean(el.title || el.getAttribute('aria-label') || el.name || address).slice(0,100);
+    if(!content)return query || id<0 || !visibleFrames().includes(el)?[]:[`frame ${JSON.stringify(label)} {frame_id:${id}, contents not read}`];
+    if(!content.lines.length && query)return [];
+    return [`frame ${JSON.stringify(label)} {frame_id:${id}${content.more?', more with frame':''}}`,...content.lines.map(line=>'  '+line)];
+  }
+  // Enough for a form or a login box. An advertisement must not fill the snapshot.
+  function captureForParent(options){
+    const {query,include_text,preserve_refs,frames}=options;
+    const value=snapshot({query,include_text,preserve_refs,frames,max_chars:6000});
+    const lines=value.text?value.text.split('\n'):[];
+    return {lines:lines.slice(0,80),more:value.truncated || value.capture_truncated || lines.length>80};
+  }
+  const separators=/[\s|·•,;:()[\]]+/;
+  // Whether the names of the lines inside a list item, cell or paragraph already say all of its text.
+  function repeats(text,names){
+    const cut=text.length>200,words=text.slice(0,200).split(separators).filter(Boolean);
+    if(cut)words.pop();
+    const inner=names.flatMap(name=>name.split(separators)).filter(Boolean);
+    if(inner.join('').includes(words.join('')))return true; // Inline elements can touch without a space.
+    const left=new Map();for(const word of inner)left.set(word,(left.get(word)||0)+1);
+    return words.every(word=>{const count=left.get(word)||0;left.set(word,count-1);return count>0;});
+  }
   function snapshot(options = {}) {
     if(options.preserve_refs){const previous={current,snapshotCache,diffBaselines:new Map(diffBaselines)};try{return snapshot({...options,preserve_refs:false});}finally{current=previous.current;snapshotCache=previous.snapshotCache;diffBaselines=previous.diffBaselines;}}
     const offset=options.offset ?? 0,maxChars=options.max_chars ?? 12000;
@@ -216,21 +257,37 @@
       const scope={selector:options.selector ?? null,query:options.query ?? null,include_text:options.include_text!==false,focus,retain_navigation:options.retain_navigation!==false};
       current=new Map();const lines=[];let total=0,captureTruncated=false;
       const controls='button,a[href],input,textarea,select,[role],h1,h2,h3,h4,h5,h6';
-      const selector=scope.include_text?controls+',p,li,td,th,dt,dd,pre,blockquote,div,span,label,summary,figcaption':controls;
+      const selector='iframe,frame,'+(scope.include_text?controls+',p,li,td,th,dt,dd,pre,blockquote,div,span,label,summary,figcaption':controls);
       const candidates=function*(){
         const seen=new Set();
         const emit=function*(nodes){for(const node of nodes)if(!seen.has(node)){seen.add(node);yield node;}};
         if(root!==document && root.matches(selector))yield* emit([root]);
-        if(root.shadowRoot)yield* emit(elements(root.shadowRoot,selector));
+        if(root!==document && shadow(root))yield* emit(elements(shadow(root),selector));
         yield* emit(elements(root,selector));
         if(root!==document && focus!=='all' && scope.retain_navigation){
           for(const region of elements(document,'header,nav,[role=banner],[role=navigation]'))if(visible(region))yield* emit(elements(region,controls));
+        }
+      };
+      const names=[],containers=[];
+      const close=next=>{
+        while(containers.length && !(next && composedContains(containers.at(-1).el,next))){
+          const {at,text}=containers.pop();
+          if(lines.length===at+1 ? text : !repeats(text,names.slice(at+1)))continue;
+          total-=lines[at].length+1;lines.splice(at,1);names.splice(at,1);
         }
       };
       let omitted=0;
       if(root!==document){for(const el of elements(document,controls))if(visible(el)&&!composedContains(root,el)&&!(focus!=='all'&&scope.retain_navigation&&composedClosest(el,'header,nav,[role=banner],[role=navigation]')))omitted++;}
       for(const el of candidates()){
         if(!visible(el))continue;
+        close(el);
+        if(el.matches('iframe,frame')){
+          for(const line of frameLines(el,options.frames,scope.query)){
+            if(lines.length>=5000 || total+line.length>500000){captureTruncated=true;break;}
+            lines.push(line);names.push('');total+=line.length+1;
+          }
+          continue;
+        }
         let r=role(el),fullName;
         if(!r && scope.include_text && !composedClosest(el.parentElement,'button,a[href],[role],p,li,td,th,dt,dd,pre,blockquote') && !(el.tagName==='LABEL' && el.control)){
           fullName=clean([...el.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent).join(' '));if(fullName)r='text';
@@ -246,8 +303,10 @@
           const enabled=[...el.options].filter(o=>!o.disabled&&!o.parentElement.disabled);
           line+=` options=${JSON.stringify(enabled.slice(0,5).map(o=>({label:clean(o.label).slice(0,40),value:o.value.slice(0,40)})))}${enabled.length>5||enabled.some(o=>o.label.length>40||o.value.length>40)?' {options_truncated}':''}`;
         }
-        lines.push(line);total+=line.length+1;
+        if(['listitem','paragraph','cell','columnheader','term','definition','blockquote','text','none','presentation'].includes(r) && (fullName || !['cell','columnheader'].includes(r)))containers.push({el,at:lines.length,text:fullName});
+        lines.push(line);names.push(fullName.slice(0,200));total+=line.length+1;
       }
+      close(null);
       let output=lines,orderChanged=false,baseRevision=null;
       if(options.diff){
         const previous=diffBaselines.get(JSON.stringify(scope)),before=previous?.lines || [];
@@ -271,8 +330,7 @@
     }
     const cache=snapshotCache,lines=[];let chars=0,cursor=offset;
     while(cursor<cache.lines.length){const line=cache.lines[cursor];if(chars+line.length+(lines.length?1:0)>maxChars)break;lines.push(line);chars+=line.length+(lines.length>1?1:0);cursor++;}
-    const truncated=cursor<cache.lines.length,warnings=['DOM-derived snapshot; closed shadow roots and unselected frames are omitted.'];
-    if(document.querySelector('iframe,frame'))warnings.push('Select a frame explicitly to inspect its contents.');
+    const truncated=cursor<cache.lines.length,warnings=['DOM-derived snapshot; CSS-generated text and canvas content are omitted.'];
     if(cache.omitted)warnings.push(`${cache.omitted} controls/headings outside the selected region omitted.`);
     if(cache.captureTruncated)warnings.push('Capture limit reached; use a targeted selector or query for additional content.');
     if(truncated)warnings.push('Continue with next_offset and revision to read this captured snapshot.');
@@ -286,7 +344,8 @@
       try { return await checkActionable(ref, action, deadline, expectedLease); }
       catch (error) {
         // Only retry preconditions: an input event is never dispatched twice.
-        if (!/^(Target is moving\.|Target is covered or not receiving events\.|Frame is moving or detached\.|Frame is covered or outside the parent viewport\.)$/.test(error.message) || Date.now() >= deadline) throw error;
+        if (!/^(Target is moving\.|Target is covered or not receiving events\.|Frame is moving or detached\.|Frame is covered or outside the parent viewport\.)$/.test(error.message)) throw lastError && Date.now() >= deadline && /^(Action deadline|The page around this frame did not respond)/.test(error.message) ? lastError : error;
+        if (Date.now() >= deadline) throw error;
         lastError = error;
       }
       await new Promise(resolve => setTimeout(resolve, Math.min(25, Math.max(0, deadline - Date.now()))));
@@ -300,6 +359,67 @@
       const timer = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, Math.min(50, Math.max(0, deadline - Date.now())));
       frame = requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
     });
+  }
+  function hostElement(view){try{return view.frameElement;}catch{return null;}}
+  // Whether trusted input must go to this frame itself. Its parent can run in another process.
+  let ownInput=false;
+  // The frames around `view` up to the page, or up to a cross-origin parent.
+  function framesAround(view){
+    const frames=[];
+    for(let host;view!==view.top && (host=hostElement(view));){
+      refuseScaled(host);
+      const parent=host.ownerDocument.defaultView;
+      frames.push({host,parent,rect:host.getBoundingClientRect()});view=parent;
+    }
+    return {frames,view};
+  }
+  // A moved frame, such as a centered dialog, keeps its scale and can be followed.
+  function refuseScaled(host){
+    const parent=host.ownerDocument.defaultView,unset=value=>!value || value==='none';
+    for(let ancestor=host;ancestor;ancestor=ancestor.parentElement||ancestor.getRootNode()?.host){
+      const css=parent.getComputedStyle(ancestor),matrix=unset(css.transform)?null:new DOMMatrixReadOnly(css.transform);
+      const moveOnly=!matrix || (matrix.is2D && matrix.a===1 && matrix.b===0 && matrix.c===0 && matrix.d===1);
+      if(!moveOnly || !unset(css.scale) || !unset(css.rotate) || (css.zoom && !['1','normal'].includes(css.zoom)))throw new Error('Scaled or rotated frame input is unsupported.');
+    }
+  }
+  // Follows a point of this document through its frames and refuses covered or moving ones.
+  function throughFrames(frames,x,y){
+    for(const {host,parent,rect} of frames) {
+      const now=host.getBoundingClientRect();
+      if(!host.isConnected || ['x','y','width','height'].some(key=>Math.abs(now[key]-rect[key])>.25))throw new Error('Frame is moving or detached.');
+      x+=now.left+host.clientLeft;y+=now.top+host.clientTop;
+      if(deepest(parent.document.elementFromPoint(x,y),x,y)!==host)throw new Error('Frame is covered or outside the parent viewport.');
+    }
+    return {x,y};
+  }
+  // A cross-origin parent is checked by the script in that document, through the add-on.
+  function throughParent(view,point,deadline){
+    return new Promise((resolve,reject)=>{
+      const port=browser.runtime.connect({name:'callisto-frame'});
+      const timer=setTimeout(()=>finish({error:'The page around this frame did not respond.'}),Math.max(1,deadline-Date.now()));
+      const finish=reply=>{clearTimeout(timer);port.disconnect();reply.error?reject(new Error(reply.error)):resolve(reply);};
+      port.onMessage.addListener(finish);
+      port.onDisconnect.addListener(()=>finish({error:'The page around this frame is no longer available.'}));
+      port.postMessage({frame:frameIdOf(view),...point,deadline});
+    });
+  }
+  // Answers throughParent for a child frame of this document.
+  async function framePoint({frame,x,y,deadline}){
+    const expected=lease,host=queryDeep(document,'iframe,frame').find(el=>frameIdOf(el)===frame);
+    if(!host || !visible(host))throw new Error('Frame is moving or detached.');
+    const at=()=>{const box=host.getBoundingClientRect();return {x:box.left+host.clientLeft+x,y:box.top+host.clientTop+y};};
+    const inside=({x,y})=>x>=0 && y>=0 && x<innerWidth && y<innerHeight;
+    if(!inside(at()))host.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    if(!inside(at())){const point=at();window.scrollBy({left:point.x-innerWidth/2,top:point.y-innerHeight/2,behavior:'instant'});}
+    refuseScaled(host);
+    const {frames,view}=framesAround(window);
+    const own={host,parent:window,rect:host.getBoundingClientRect()};
+    await nextFrame(deadline);await nextFrame(deadline);
+    const point=throughFrames([own,...frames],x,y);
+    if(view!==view.top)await throughParent(view,point,deadline);
+    if(!enabled || lease!==expected)throw new Error('Sharing changed before the action.');
+    if(handoff)throw new Error('Human handoff is pending; wait for confirmation.');
+    return {};
   }
   async function checkActionable(ref, action, deadline, expectedLease) {
     if (!enabled) throw new Error('Sharing stopped.');
@@ -315,17 +435,7 @@
     // Nearest scrolls only as needed, including nested overflow containers;
     // repeated centering can itself animate sticky layouts in Zen.
     el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
-    const frames=[];let view=window;
-    while(view!==view.top) {
-      let host;try{host=view.frameElement;}catch{}
-      if(!host)throw new Error('Cross-origin frame input is unsupported; parent hit testing cannot be verified.');
-      const parent=host.ownerDocument.defaultView;
-      for(let ancestor=host;ancestor;ancestor=ancestor.parentElement||ancestor.getRootNode()?.host){
-        const css=parent.getComputedStyle(ancestor);
-        if(css.transform!=='none' || (css.zoom && !['1','normal'].includes(css.zoom)))throw new Error('Transformed frame input is unsupported.');
-      }
-      frames.push({host,parent,rect:host.getBoundingClientRect()});view=parent;
-    }
+    const {frames,view}=framesAround(window);
     await nextFrame(deadline);
     const a = el.getBoundingClientRect();
     await nextFrame(deadline);
@@ -337,14 +447,18 @@
     if ([a.x-b.x,a.y-b.y,a.width-b.width,a.height-b.height].some(n => Math.abs(n) > .25)) throw new Error('Target is moving.');
     const {x,y,received} = hitTest(el);
     if (!received) throw new Error('Target is covered or not receiving events.');
-    let px=x,py=y;
-    for(const {host,parent,rect} of frames) {
-      const now=host.getBoundingClientRect();
-      if(!host.isConnected || ['x','y','width','height'].some(key=>Math.abs(now[key]-rect[key])>.25))throw new Error('Frame is moving or detached.');
-      px+=now.left+host.clientLeft;py+=now.top+host.clientTop;
-      let covering=parent.document.elementFromPoint(px,py);
-      while(covering?.shadowRoot){const inner=covering.shadowRoot.elementFromPoint(px,py);if(!inner || inner===covering)break;covering=inner;}
-      if(covering!==host)throw new Error('Frame is covered or outside the parent viewport.');
+    const point=throughFrames(frames,x,y);
+    ownInput=view!==view.top;
+    if(ownInput){
+      await throughParent(view,point,deadline);
+      // The page had time to change while its parent answered.
+      const now=el.getBoundingClientRect(),again=hitTest(el);
+      if([now.x-b.x,now.y-b.y,now.width-b.width,now.height-b.height].some(n=>Math.abs(n)>.25))throw new Error('Target is moving.');
+      if(!again.received)throw new Error('Target is covered or not receiving events.');
+      throughFrames(frames,x,y);
+      if(expectedLease!==lease)throw new Error('Sharing changed before the action.');
+      if(handoff)throw new Error('Human handoff is pending; wait for confirmation.');
+      if(Date.now()>=deadline)throw new Error('Action deadline exceeded; inspect before retrying.');
     }
     if (!enabled) throw new Error('Sharing stopped.');
     if (!el.isConnected || !visible(el)) throw new Error('Target changed before the action.');
@@ -490,8 +604,11 @@
     recording.events.push(entry);
   },true);
   browser.runtime.onMessage.addListener(async function handle(message) {
-    if (message.type === 'ping') { if(refScope===null && Number.isSafeInteger(message.ref_scope) && message.ref_scope>0)refScope=message.ref_scope; enabled = true; mark(); return {value:true}; }
+    if (message.type === 'ping') { if(refScope===null && Number.isSafeInteger(message.ref_scope) && message.ref_scope>0)refScope=message.ref_scope; enabled = true; mark(); return {value:true,ref_scope:refScope}; }
     if (message.type === 'alive') return enabled;
+    if (message.type === 'frames') return enabled ? visibleFrames().map(frameIdOf).filter(id=>id>0) : [];
+    if (message.type === 'frame-point') { try { return await framePoint(message); } catch (error) { return {error:error.message}; } }
+    if (message.type === 'frame-lines') return enabled ? captureForParent(message.options) : null;
     if (message.type === 'revoke') { enabled = false; lease++;snapshotCache=null;diffBaselines.clear();recording={active:false,events:[],dropped:0};clearPreparedInput(); for(const request of pendingRequests)request.abort();pendingRequests.clear();for (const finish of pendingWaits) finish('Sharing stopped.'); finishHandoff('Sharing stopped during human handoff.'); current.clear(); unmark(); return {value:true}; }
     if (message.type === 'handoff') {
       if (!enabled || handoff) return {error:'Sharing stopped or a handoff is already pending.'};
@@ -527,11 +644,11 @@
             await actionable(reference(prepared.dropTarget),'click',deadline);
             if(!hitTest(prepared.el).received)throw new Error('Drag source and target must be visible together.');
           }
-          prepared.coordinates=prepared.pointInTop();
-          if(prepared.dropTarget){const point=prepared.pointInTop(prepared.dropTarget);prepared.coordinates.target_x=point.x;prepared.coordinates.target_y=point.y;}
+          prepared.coordinates=prepared.inputPoint();
+          if(prepared.dropTarget){const point=prepared.inputPoint(prepared.dropTarget);prepared.coordinates.target_x=point.x;prepared.coordinates.target_y=point.y;}
         }
         if(args.keyboard){
-          let focused=document.activeElement;while(focused?.shadowRoot?.activeElement)focused=focused.shadowRoot.activeElement;
+          const focused=focusedElement();
           if(focused!==prepared.el)throw new Error('Trusted input focus changed; inspect before retrying.');
         }
         if(args.finish){
@@ -579,8 +696,7 @@
           const [,held,key]=/^(?:(.*)\+)?(\+|[^+]+)$/s.exec(args.key)||[],parts=held===undefined?[]:held.split('+');
           const modifiers={Control:'ctrlKey',Alt:'altKey',Shift:'shiftKey',Meta:'metaKey'};
           if(!key || parts.some(part=>!modifiers[part]))throw new Error('Unsupported key chord.');
-          let focused=document.activeElement;
-          while(focused?.shadowRoot?.activeElement)focused=focused.shadowRoot.activeElement;
+          const focused=focusedElement();
           if(!focused || focused===document.body)throw new Error('Focus a control with fill or click before pressing a key.');
           const target=await actionable(reference(focused),'press',deadline);
           const options={key,bubbles:true,cancelable:true,composed:true};

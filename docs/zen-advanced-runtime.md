@@ -105,8 +105,8 @@ refs. `diff: true` reports added/removed lines against the previous same-scope
 capture, including repeated lines, with `base_revision` and `order_changed`.
 Request a full snapshot to inspect a changed order. Direct text in generic wrappers
 is included. Capture limits (5,000 lines/500,000 characters) are distinct from page
-limits; use targeted selectors when `capture_truncated` is true. Closed shadow roots
-remain omitted; full text/extraction are separate tools. Frames remain explicitly selected.
+limits; use targeted selectors when `capture_truncated` is true. Visible frames
+and closed shadow roots are included; full text/extraction are separate tools.
 A selected subframe navigation invalidates input until it is selected again.
 Releasing a session revokes content scripts in every frame, not only the top page.
 

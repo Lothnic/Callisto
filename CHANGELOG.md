@@ -12,6 +12,10 @@
 - Wait for a paired add-on after the relay starts, and repeat a command that arrives while it is still pairing.
 - Keep runs, batches and handoffs under 60 seconds by default, the point where several hosts end a tool call.
 - Register OpenCode with `setup`, print a configuration for any other MCP host, and replace an earlier Claude Code entry.
+- Include visible frames in Firefox/Zen snapshots, also nested ones and those of other sites, and send each action to the frame of its ref.
+- Read and use controls in closed shadow roots.
+- Return what an action changed on the page, or the start of the new document, so that most actions need no snapshot afterwards.
+- Leave out snapshot lines that only repeat the lines inside them.
 - In Zen, share the right tab of a new window and stop waiting 30 seconds for a viewport reset that Zen never confirms.
 
 ### Firefox and Zen runtime

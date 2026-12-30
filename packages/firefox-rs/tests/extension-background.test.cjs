@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function fixture(executeScript = async () => {}, siteAccess = false, saved = {}, clock = Date) {
-  let listener, menuListener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener;
+  let listener, menuListener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener, connectListener;
   const messages = [];
   class Socket {
     static OPEN = 1;
@@ -19,7 +19,7 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
     storage:{local:{get:async () => ({...saved}),set:async values => {Object.assign(saved,values);},remove:async key => {delete saved[key];}}},
     webNavigation:{getAllFrames:async()=>[{frameId:0,parentFrameId:-1},{frameId:7,parentFrameId:0}],onDOMContentLoaded:{addListener(fn){domListener=fn;}},onCommitted:{addListener(fn){commitListener=fn;}}},
     windows:{get:async()=>({}),update:async()=>{},onFocusChanged:{addListener(fn){focusListener=fn;}}},
-    runtime:{onMessage:{addListener(fn) { listener = fn; }}},
+    runtime:{onMessage:{addListener(fn) { listener = fn; }},onConnect:{addListener(fn){connectListener=fn;}}},
     menus:{create(){},onClicked:{addListener(fn){ menuListener = fn; }}},
     browserAction:{setBadgeText:async () => {}},
     permissions:{contains:async () => siteAccess,onRemoved:{addListener(fn){permissionListener=fn;}}},
@@ -36,7 +36,7 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/browser-control.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/network.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/background.js'),'utf8'), context);
-  return {listener,menuListener,updateListener,domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p)};
+  return {listener,menuListener,updateListener,domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p),connected:port=>connectListener(port)};
 }
 const code = `127.0.0.1:1234#${'a'.repeat(64)}`;
 
@@ -86,7 +86,7 @@ test('pairing requires server confirmation and stop prevents further sharing', a
   await ws.receive({id:1,method:'status'});
   assert.match(messages.at(-1).result.lease_id,/^[0-9]+$/);
   const {lease_id,...publicStatus}=messages.at(-1).result;
-  assert.deepEqual(publicStatus,{connected:true,fullAccess:false,execution:{mode:'shared-tab',focusPolicy:'user-controlled',paused:false},sharing:true,active:true,ready:true,continuous:false,browserAccess:false,capabilities:{trustedInput:false,trustedBinding:true,frames:'same-origin',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}});
+  assert.deepEqual(publicStatus,{connected:true,fullAccess:false,execution:{mode:'shared-tab',focusPolicy:'user-controlled',paused:false},sharing:true,active:true,ready:true,continuous:false,browserAccess:false,capabilities:{trustedInput:false,trustedBinding:true,frames:'all',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}});
   await listener({type:'stop'});
   const {connected,shared_tabs}=await listener({type:'ui-status'});assert.deepEqual({connected,shared_tabs},{connected:true,shared_tabs:0});
 });
@@ -647,4 +647,60 @@ test('the page menu shares the clicked tab or none',async()=>{
  active=44;answer({value:true});await sharing;
  assert.deepEqual(injected,[]);
  await ws.receive({id:1,method:'status'});assert.equal(f.messages.at(-1).result.sharing,false);
+});
+
+// Frame 7 is a child of the page and frame 9 a child of frame 7.
+async function framedFixture(answer=()=>undefined){
+  const fx=fixture(async()=>{},true),sent=[],scopes={0:5,7:6,9:8};
+  fx.browser.webNavigation.getFrame=async({frameId})=>({parentFrameId:{0:-1,7:0,9:7}[frameId]});
+  fx.browser.tabs.sendMessage=async(_id,message,{frameId=0}={})=>{
+    sent.push({frameId,...message});
+    const own=answer(message,frameId);if(own!==undefined)return own;
+    if(message.type==='ping')return {value:true,ref_scope:scopes[frameId]};
+    if(message.type==='frames')return {0:[7],7:[9],9:[]}[frameId];
+    if(message.type==='frame-lines')return {lines:['in frame '+frameId],more:false};
+    if(message.type==='action')return {value:{ok:true}};
+    return {value:true};
+  };
+  const ws=await pairFixture(fx);let id=0;
+  const call=async(method,extra={})=>{await ws.receive({id:++id,session:101,method,...extra});return fx.messages.findLast(message=>message.id===id);};
+  return {...fx,call,sent,actions:method=>sent.filter(message=>message.type==='action' && message.method===method)};
+}
+
+test('a snapshot gathers visible frames and each ref returns to its own frame',async()=>{
+  const {call,actions}=await framedFixture();
+  await call('snapshot');
+  const {frames}=JSON.parse(actions('snapshot')[0].value);
+  assert.deepEqual(frames,{7:{lines:['in frame 7'],more:false}});
+  await call('click',{ref:'ax-8000001'});
+  await call('page',{value:JSON.stringify({action:'press',key:'Enter'})});
+  await call('click',{ref:'ax-5000001'});
+  await call('input_prepare',{value:JSON.stringify({action:'click',ref:'ax-6000001'})});
+  await call('click',{ref:'ax-99000001'});
+  assert.deepEqual(actions('click').map(message=>message.frameId),[9,0,0]);
+  assert.equal(actions('page')[0].frameId,9,'a key goes to the frame of the last action');
+  assert.equal(actions('input_prepare')[0].frameId,7);
+});
+
+test('a frame that does not answer is left out of the snapshot',async()=>{
+  const {call,actions}=await framedFixture((message,frame)=>message.type==='frame-lines'?frame===7?new Promise(()=>{}):undefined:undefined);
+  const reply=await call('snapshot');
+  assert.equal(reply.error,undefined);
+  assert.deepEqual(JSON.parse(actions('snapshot')[0].value).frames,{});
+});
+
+test('a frame asks its parent document about a point, and only while the tab is shared',async()=>{
+  const {call,connected,listener,sent}=await framedFixture(message=>message.type==='frame-point'?{x:1}:undefined);
+  await call('snapshot');
+  const ask=async(tabId,name='callisto-frame')=>{
+    const replies=[];let receive;
+    connected({name,sender:{tab:{id:tabId}},onMessage:{addListener(fn){receive=fn;}},postMessage:reply=>replies.push(reply)});
+    await receive?.({frame:9,x:3,y:4,deadline:5});return replies[0];
+  };
+  assert.deepEqual(await ask(42),{x:1});
+  assert.deepEqual(sent.find(message=>message.type==='frame-point'),{frameId:7,type:'frame-point',frame:9,x:3,y:4,deadline:5});
+  assert.equal(await ask(42,'other'),undefined);
+  assert.match((await ask(43)).error,/Sharing stopped/);
+  await listener({type:'stop'});
+  assert.match((await ask(42)).error,/Sharing stopped/);
 });

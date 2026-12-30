@@ -83,7 +83,7 @@ Main tools:
 - `callisto_batch`, `callisto_submit`, `callisto_page` — smaller dependent-action helpers.
 - `callisto_snapshot`, `callisto_find`, `callisto_scroll`, `callisto_screenshot`, `callisto_press`, `callisto_close`.
 - `callisto_browser` — tabs, windows, containers, cookies, bookmarks, history, downloads, screenshots.
-- `callisto_frames` / `callisto_frame` — same-origin frame selection and input.
+- `callisto_frames` / `callisto_frame` — work inside one long frame. Snapshots already include visible frames.
 - `callisto_upload` — set files on a visible file input.
 - `callisto_handoff` — ask a human to complete a step in the page.
 - `callisto_capabilities` / `callisto_status` — what the connected build supports.
@@ -323,13 +323,24 @@ and change events; page handlers may upload immediately, without form submission
 Directory inputs and native file dialogs are unsupported. This path has a
 disposable Chromium DOM test and a disposable Firefox upload smoke test.
 
-`callisto_frames` lists the controlled tab's frames. `callisto_frame` selects a
-frame and returns a fresh snapshot; subsequent page operations target it.
-Navigation resets selection to the top frame. Same-origin frame input checks
-the parent hit target and refuses covered, moving or transformed frames.
-Cross-origin frames may be readable with website permission, but input fails
-closed because parent hit testing cannot be verified. Snapshots do not inline
-all frames: select one explicitly and take fresh refs.
+A snapshot includes the contents of visible frames, indented below a `frame`
+line, also when they come from another site (this needs website permission) or
+are nested. Every ref finds its own frame, so one run can fill a payment frame
+and then click a button of the page. Up to 12 frames, three levels deep and 80
+lines each are read; a frame that takes longer than 1.5 seconds is listed as
+`contents not read`. Before input, the documents around the frame check that
+nothing covers or moves it. Input into scaled or rotated frames is refused.
+
+`callisto_frame` selects one frame for `read`, `find`, `wait_for`, `extract` and
+long content. Navigation resets the selection to the page.
+
+Actions return what they changed. After a click, fill, submit, press, select,
+check, hover, drag, navigation or run, the bridge waits until the page has been
+still for 250 ms (at most 1.5 seconds) and adds `page`: the added (`+`) and
+removed (`-`) lines since this agent last looked, or the start of the new
+document. Set `snapshot:false` on a run to leave it out. A page can still change
+later: use `wait_for` to verify a write. The add-on published as 0.3.1 has
+neither this nor the frame contents.
 
 In the default DOM mode, `callisto_press` dispatches synthetic keydown and keyup events on the focused
 control. It supports JavaScript keyboard handlers and modifiers; browser default
@@ -357,8 +368,8 @@ This is **not browse parity**. The extension transport has no arbitrary Playwrig
 opt-in through a debug-enabled BiDi endpoint under the same shared-tab lease.
 Optional network inspection and scoped blocking/redirects are available; see the
 [advanced runtime guide](../../docs/zen-advanced-runtime.md). The snapshot is a limited
-DOM view; it traverses open shadow roots but omits closed shadow roots and
-some text. Password input values are redacted, but other sensitive page content
+DOM view; it includes open and closed shadow roots but omits some text. A list
+item, cell or paragraph is left out when the lines inside it say the same. Password input values are redacted, but other sensitive page content
 may be visible.
 `callisto_status` reports browser permission state and known capability gaps.
 

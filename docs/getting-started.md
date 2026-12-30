@@ -298,8 +298,9 @@ the next decision needs page content.
   `diff: true` against the previous same-scope capture. A new offset-zero capture
   refreshes refs; `live_changed` and `capture_truncated` are explicit. Mini uses
   `nextOffset`; do not interchange backend response fields.
-- Re-snapshot after navigation or stale-reference errors. List/select a frame
-  explicitly when needed; cross-origin frame input remains unsupported. Trusted
+- Firefox/Zen actions return what they changed in `page`, or the start of the new
+  document after a navigation. Read it before taking another snapshot. Re-snapshot
+  after stale-reference errors. Visible frames are part of the snapshot. Trusted
   Firefox/Zen input requires explicit `callisto_input` enablement. Use a screenshot or ask the user when a snapshot omits data.
 - A cancelled or interrupted action may already have completed. Inspect the
   page before retrying. Use `callisto_handoff` for a user-controlled step and

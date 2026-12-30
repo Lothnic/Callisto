@@ -17,20 +17,20 @@ The Chromium Mini interface is separate.
 {"op":"snapshot","args":{"max_chars":6000}}
 ```
 
-Navigation starts loading. Take a fresh snapshot before acting on its refs.
+Navigation returns the start of the new document in `page`, with usable refs.
 `pair` returns the local pairing code for entry into the add-on. Keep the code
 out of reports. Installing this runtime does not grant additional browser access.
 
 ## Compose actions
 
 ```json
-{"op":"run","args":{"steps":[{"action":"fill","ref":"ax-1","value":"search text"},{"action":"submit","ref":"ax-1"}],"snapshot":false}}
+{"op":"run","args":{"steps":[{"action":"fill","ref":"ax-1","value":"search text"},{"action":"submit","ref":"ax-1"}]}}
 ```
 
 Use refs from the latest snapshot. `run` supports dependent actions and explicit
 waits; it stops on the first failure and does not roll back earlier actions.
 `extract` returns structured rows. Entire plans are validated before the first
-action, and completed actions return compact page feedback. The website
+action, and completed actions return what they changed in `page`. The website
 installer's pinned version accepts only the older names, such as `fill_ref` and
 `submit_ref`; newer versions accept both. Use `wait_for` instead of repeated polling.
 

@@ -45,7 +45,7 @@
     },
     {
       "name": "callisto_frame",
-      "description": "Select a frame by frame_id from callisto_frames, inject the bridge and return a fresh snapshot. Navigation resets selection. Cross-origin frame input fails closed because parent hit testing cannot be verified.",
+      "description": "Select a frame by frame_id from callisto_frames, and return a fresh snapshot of it. Usually unnecessary: snapshots include visible frames, and refs find their own frame. Use it for a long frame, or for read, find, wait_for and role locators inside a frame. Navigation resets selection.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -541,7 +541,7 @@
     },
     {
       "name": "callisto_run",
-      "description": "Execute 1\u201340 steps using the same actions and fields as standalone tools. After submission, wait_for with selector and text verifies visible confirmation in that scope. Add read for quoted evidence or extract for rows. Returns compact feedback and the last wait, passage or extraction when used. Set snapshot:true only when you need fresh refs. Stops at the first failure. Never replay uncertain writes.",
+      "description": "Execute 1\u201340 steps using the same actions and fields as standalone tools. After submission, wait_for with selector and text verifies visible confirmation in that scope. Add read for quoted evidence or extract for rows. Returns the last wait, passage or extraction when used. Otherwise page shows what changed since your last snapshot, or the start of a new document; its refs are ready to use. snapshot:true returns a full snapshot instead and snapshot:false neither. Stops at the first failure. Never replay uncertain writes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -719,7 +719,7 @@
     },
     {
       "name": "callisto_snapshot",
-      "description": "Inspect the selected tab. In Full browser control mode, the active tab is adopted automatically when none is selected; otherwise share a tab or call callisto_browser tab_select first. Use max_chars to bound output and offset=next_offset (a line index) to page through truncated controls. Refs belong to the latest snapshot. This experimental DOM-derived snapshot can omit content and frames. Use focus=auto/main/modal to prioritize a region while retaining navigation. Scoped diff baselines are independent.",
+      "description": "Inspect the selected tab. In Full browser control mode, the active tab is adopted automatically when none is selected; otherwise share a tab or call callisto_browser tab_select first. Use max_chars to bound output and offset=next_offset (a line index) to page through truncated controls. Visible frames are included, also from other sites, and their refs work like any other. Refs stay valid while their element exists. Use focus=auto/main/modal to prioritize a region while retaining navigation. Scoped diff baselines are independent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -774,7 +774,7 @@
     },
     {
       "name": "callisto_navigate",
-      "description": "Navigate the controlled tab to an HTTP(S) URL. Requires website permission. Returns navigation progress; use wait_for for a bounded condition or snapshot to observe the next document.",
+      "description": "Navigate the controlled tab to an HTTP(S) URL. Requires website permission. Waits for the page and returns its start in page, with refs ready to use.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -791,7 +791,7 @@
     },
     {
       "name": "callisto_click",
-      "description": "Click a ref from the latest snapshot in the shared tab using a synthetic DOM click. Some websites reject synthetic input. Target by ref or exact role and name. Uses the selected input mode.",
+      "description": "Click a ref in the shared tab using a synthetic DOM click. Returns what changed in page. Some websites reject synthetic input. Target by ref or exact role and name. Uses the selected input mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -829,7 +829,7 @@
     },
     {
       "name": "callisto_fill",
-      "description": "Fill a ref from the latest snapshot in the shared tab using synthetic input events. Some websites reject synthetic input. Target by ref or exact role and name. Uses the selected input mode.",
+      "description": "Fill a ref in the shared tab using synthetic input events. Returns what changed in page. Some websites reject synthetic input. Target by ref or exact role and name. Uses the selected input mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
