@@ -60,6 +60,8 @@ struct Bridge {
     trusted: trusted_input::Controller,
     build: tab_relay::Build,
     clients: AtomicUsize,
+    /// The region of each client's last snapshot, in which its actions report changes.
+    observed: Mutex<HashMap<u64, Value>>,
     /// Until when a paired add-on may still be on its way after the relay started.
     extension_expected_until: Option<tokio::time::Instant>,
 }
@@ -75,6 +77,7 @@ impl Bridge {
             trusted: trusted_input::Controller::default(),
             build: tab_relay::build(),
             clients: AtomicUsize::new(0),
+            observed: Mutex::new(HashMap::new()),
             extension_expected_until: None,
         }
     }
@@ -471,7 +474,31 @@ async fn call_tool(bridge: &Bridge, session_id: u64, name: &str, args: &Value) -
         Some(r) => Some(r.begin(name, args)?),
         None => None,
     };
-    let result = call_tool_inner(bridge, session_id, name, args).await;
+    let mut result = call_tool_inner(bridge, session_id, name, args).await;
+    if let Ok(result) = &mut result {
+        if reports_page(name, args) {
+            // Several hosts give up on a tool call after 60 seconds.
+            let left = Duration::from_secs(57).saturating_sub(started.elapsed());
+            let work = page_after(bridge, session_id);
+            // The action is done. Without this report the agent takes a snapshot instead.
+            if let Ok(Ok(page)) = tokio::time::timeout(left.min(Duration::from_secs(8)), work).await
+            {
+                if let Some(feedback) = result["feedback"].as_object_mut() {
+                    feedback.remove("needs_observation");
+                }
+                result["page"] = page;
+            }
+        } else if name == "callisto_snapshot" {
+            let mut region = args.clone();
+            if let Some(region) = region.as_object_mut() {
+                region.retain(|key, _| {
+                    ["selector", "focus", "include_text", "retain_navigation"]
+                        .contains(&key.as_str())
+                });
+            }
+            bridge.observed.lock().await.insert(session_id, region);
+        }
+    }
     if let Some(sequence) = sequence {
         if let Some(recorder) = bridge.traces.lock().await.get_mut(&session_id) {
             let elapsed = started.elapsed().as_millis();
@@ -511,6 +538,91 @@ async fn call_tool(bridge: &Bridge, session_id: u64, name: &str, args: &Value) -
         }
     }
     result
+}
+
+/// Whether an action should also return what it changed on the page. A run that ends
+/// by reading or checking something already has its answer.
+fn reports_page(name: &str, args: &Value) -> bool {
+    match name {
+        "callisto_navigate" | "callisto_click" | "callisto_fill" | "callisto_submit"
+        | "callisto_press" | "callisto_select" | "callisto_check" | "callisto_hover"
+        | "callisto_drag" => true,
+        "callisto_run" => {
+            let last = args["steps"].as_array().and_then(|steps| steps.last());
+            !args["snapshot"].is_boolean()
+                && !last.is_some_and(|step| {
+                    ["read", "extract", "wait_for"]
+                        .contains(&step["action"].as_str().unwrap_or_default())
+                })
+        }
+        _ => false,
+    }
+}
+
+/// What changed since this client last looked, or the start of a new document.
+async fn page_after(bridge: &Bridge, client: u64) -> Result<Value> {
+    if !bridge
+        .connection
+        .lock()
+        .await
+        .as_ref()
+        .is_some_and(|connection| connection.scoped_reads)
+    {
+        bail!("The add-on published as 0.3.1 cannot tell when a page has settled");
+    }
+    let started = tokio::time::Instant::now();
+    let (mut seen, mut since) = (Value::Null, started);
+    loop {
+        // During a navigation this waits for the next document.
+        let state = bridge
+            .call_session(client, "page", None, Some("{\"action\":\"feedback\"}"))
+            .await?;
+        let version = json!([state["document_revision"], state["dom_version"]]);
+        if version != seen {
+            (seen, since) = (version, tokio::time::Instant::now());
+        }
+        if since.elapsed() >= Duration::from_millis(250)
+            || started.elapsed() >= Duration::from_millis(1500)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    let region = bridge.observed.lock().await.get(&client).cloned();
+    let snapshot = |mut options: Value| async move {
+        options["max_chars"] = json!(4000);
+        bridge
+            .call_session(client, "snapshot", None, Some(&options.to_string()))
+            .await
+    };
+    let mut scoped = region.unwrap_or(json!({}));
+    let whole_page = !["selector", "focus"]
+        .iter()
+        .any(|key| scoped.get(key).is_some_and(|value| value != "all"));
+    scoped["diff"] = json!(true);
+    let changes = match snapshot(scoped).await {
+        Ok(changes) => changes,
+        // The region is gone, for example a closed dialog.
+        Err(_) => snapshot(json!({"diff":true})).await?,
+    };
+    let (view, mut page) = if changes["base_revision"].is_null() {
+        let view = snapshot(json!({})).await?;
+        let page = json!({"url":view["url"],"title":view["title"],"text":view["text"]});
+        (view, page)
+    } else {
+        let text = changes["text"].as_str().unwrap_or_default();
+        let page = json!({"changes":match (text.is_empty(), whole_page) {
+            (false, _) => text,
+            (true, true) => "none",
+            (true, false) => "none in the region of your last snapshot",
+        }});
+        (changes, page)
+    };
+    if view["truncated"] == true {
+        page["next_offset"] = view["next_offset"].clone();
+        page["revision"] = view["revision"].clone();
+    }
+    Ok(page)
 }
 
 async fn trace_checkpoint(bridge: &Bridge, session_id: u64) -> Result<Value> {
@@ -850,6 +962,9 @@ async fn call_tool_inner(
             } else {
                 Value::Null
             };
+            if let Some(frames) = extension["frames"].as_str() {
+                result["capabilities"]["frames"] = json!(frames);
+            }
             result["extensionConnected"] = json!(connected);
             result["capabilities"]["scopedReads"] = json!(scoped_reads);
             let trusted = bridge.trusted.enabled(session_id);
@@ -1140,6 +1255,7 @@ async fn main() -> Result<()> {
             if let Some(recorder) = bridge.traces.lock().await.remove(&client_id) {
                 let _ = recorder.stop();
             }
+            bridge.observed.lock().await.remove(&client_id);
             let _ = bridge
                 .call_session(client_id, "release_session", None, None)
                 .await;
@@ -1665,6 +1781,84 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(60)).await;
         let error = call().await.unwrap_err().to_string();
         assert!(error.contains("not connected"), "{error}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_action_returns_what_it_changed() {
+        let bridge = Arc::new(Bridge::new("a".repeat(64), 0));
+        let mut receive = attach(&bridge).await;
+        bridge
+            .connection
+            .lock()
+            .await
+            .as_mut()
+            .unwrap()
+            .scoped_reads = true;
+        let cloned = bridge.clone();
+        let base = Arc::new(std::sync::Mutex::new(json!("doc:1")));
+        let known = base.clone();
+        tokio::spawn(async move {
+            while let Some(request) = receive.recv().await {
+                let args: Value =
+                    serde_json::from_str(request["value"].as_str().unwrap_or("{}")).unwrap();
+                let known = known.lock().unwrap().clone();
+                let result = match (request["method"].as_str().unwrap(), &args["action"]) {
+                    ("click", _) => json!({"completed":true,"feedback":{"needs_observation":true}}),
+                    ("page", action) if action == "feedback" => {
+                        json!({"document_revision":"doc","dom_version":3})
+                    }
+                    ("snapshot", _) if args["selector"] == "#gone" => {
+                        json!({"text":"","base_revision":known})
+                    }
+                    ("snapshot", _) if args["diff"] == true => {
+                        json!({"text":"+ text \"Saved\"","base_revision":known})
+                    }
+                    ("snapshot", _) => {
+                        json!({"url":"u","title":"t","text":"whole page","truncated":true,"next_offset":9,"revision":"doc:2"})
+                    }
+                    _ => panic!("{request}"),
+                };
+                respond(&cloned, &request, result).await;
+            }
+        });
+        let click = json!({"ref":"ax-1"});
+        let call = || call_tool(&bridge, 1, "callisto_click", &click);
+        let result = call().await.unwrap();
+        assert_eq!(result["page"], json!({"changes":"+ text \"Saved\""}));
+        assert_eq!(result["feedback"], json!({}));
+        let scoped = json!({"selector":"#gone","query":"x"});
+        call_tool(&bridge, 1, "callisto_snapshot", &scoped)
+            .await
+            .unwrap();
+        assert_eq!(
+            call().await.unwrap()["page"],
+            json!({"changes":"none in the region of your last snapshot"})
+        );
+        call_tool(&bridge, 1, "callisto_snapshot", &json!({"query":"x"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            call().await.unwrap()["page"],
+            json!({"changes":"+ text \"Saved\""})
+        );
+        *base.lock().unwrap() = Value::Null;
+        assert_eq!(
+            call().await.unwrap()["page"],
+            json!({"url":"u","title":"t","text":"whole page","next_offset":9,"revision":"doc:2"})
+        );
+    }
+
+    #[test]
+    fn runs_that_end_with_an_answer_do_not_repeat_the_page() {
+        let run = |last: &str| json!({"steps":[{"action":"click"},{"action":last}]});
+        assert!(reports_page("callisto_run", &run("submit")));
+        for last in ["read", "extract", "wait_for"] {
+            assert!(!reports_page("callisto_run", &run(last)));
+        }
+        let mut quiet = run("submit");
+        quiet["snapshot"] = json!(false);
+        assert!(!reports_page("callisto_run", &quiet));
+        assert!(!reports_page("callisto_snapshot", &json!({})));
     }
 
     #[tokio::test]

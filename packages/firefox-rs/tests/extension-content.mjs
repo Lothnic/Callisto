@@ -109,7 +109,7 @@ try {
   assert.match((await frameInvoke({type:'action',method:'click',ref:frameRef})).error,/Frame is covered/);
   await page.locator('#frame-cover').evaluate(el=>el.remove());
   await page.locator('#fixture-frame').evaluate(el=>{el.parentElement.style.transform='scale(1.1)';});
-  assert.match((await frameInvoke({type:'action',method:'click',ref:frameRef})).error,/Transformed frame/);
+  assert.match((await frameInvoke({type:'action',method:'click',ref:frameRef})).error,/Scaled or rotated frame/);
   await page.evaluate(()=>{
     document.body.insertAdjacentHTML('beforeend','<table id="extract-grid"><tbody><tr><td>Alpha</td><td>3</td></tr><tr><td>Beta</td><td>5</td></tr></tbody></table>');
   });
@@ -242,6 +242,14 @@ try {
   assert.equal(await Promise.race([gone.then(()=>'matched'),new Promise(done=>setTimeout(()=>done('waiting'),200))]),'waiting');
   await page.evaluate(()=>document.querySelector('#saving').remove());
   assert.equal((await gone).matched,true);
+  // A container is listed only for text that the lines inside it leave out.
+  const linesOf=async html=>{await page.evaluate(html=>{document.body.innerHTML=html;},html);return (await invoke({type:'action',method:'snapshot'})).value.text.replace(/\[ax-\d+\] /g,'').split('\n');};
+  assert.deepEqual(await linesOf('<ul><li><a href="#">Home</a></li><li><a href="#">Cart</a> 3 items</li><li><a href="#" aria-label="All guides">See all</a></li><li>Plain</li></ul>'),
+    ['link "Home"','listitem "Cart 3 items"','link "Cart"','listitem "See all"','link "All guides"','listitem "Plain"']);
+  assert.deepEqual(await linesOf('<ul><li><a href="#">2</a> of 2</li><li><p><a href="#">Nested</a></p></li><li><b><a href="#">Old</a></b><i><a href="#">New</a></i></li></ul>'),
+    ['listitem "2 of 2"','link "2"','link "Nested"','link "Old"','link "New"']);
+  assert.deepEqual(await linesOf('<table><tr><td>Price</td><td></td><td><button>Buy</button></td></tr></table>'),['cell "Price"','cell ""','button "Buy"']);
+  assert.match((await linesOf(`<li>${'word '.repeat(60)}<a href="#">word</a></li>`))[0],/^listitem "word/);
   // Neither end of this drag is visible while the other one is.
   await page.evaluate(()=>{
     document.body.innerHTML='<div style="height:100px;overflow:auto"><button>Source</button><div style="height:1000px"></div><button>Destination</button></div><form><input aria-label="Field"><input type="image" alt="Send image" width="20" height="20"></form>';

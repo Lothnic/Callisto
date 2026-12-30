@@ -128,6 +128,22 @@ browser.menus.onClicked.addListener(async (info, tab) => {
   }
 });
 
+// A script in a cross-origin frame cannot see whether the page covers the frame.
+// It asks the script in the parent document, through a port of its own.
+browser.runtime.onConnect.addListener(port=>{
+  const tabId=port.sender?.tab?.id;
+  if(port.name!=='callisto-frame' || tabId===undefined)return;
+  port.onMessage.addListener(async point=>{
+    let reply;
+    try{
+      const session=[...sessions.values()].find(s=>s.selected===tabId);
+      if(!session)throw new Error('Sharing stopped.');
+      reply=await session.parentPoint(point);
+    }catch(error){reply={error:error.message};}
+    try{port.postMessage(reply);}catch{}
+  });
+});
+
 // Restore only the connection; never restore access to a previously shared tab.
 browser.storage.local.get('callistoPairing').then(saved => {
   if (typeof saved.callistoPairing === 'string' && !socket && !rememberedCode) {
@@ -197,6 +213,9 @@ let ready = false;
 let continuous = false;
 let selectedFrame = 0;
 let frameStale = false;
+let frames = new Map(); // Frames with a page script: frame id to the number that starts their refs.
+let actedFrame = 0;
+let preparedFrame = 0;
 let leaseKey=String(++nextLease);
 let reserved=null;
 let backgroundTask=null;
@@ -230,7 +249,7 @@ async function stop(keepBackground=false) {
   if(!keepBackground)backgroundTask=null;
   const revoked=leaseKey;leaseKey=String(++nextLease);
   if(socket?.readyState===WebSocket.OPEN && previous!==null)socket.send(JSON.stringify({type:'lease_revoked',lease_id:revoked}));
-  selected = null; reserved = null; selectedFrame = 0; frameStale = false; ready = false; continuous = false; generation++; ownership++;
+  selected = null; reserved = null; selectedFrame = 0; frameStale = false; forgetFrames(); ready = false; continuous = false; generation++; ownership++;
   networkInspector.release(context);
   await browser.browserAction.setBadgeText({text:fullBrowserAccess?'ALL':[...sessions.values()].some(s=>s.target!==null)?'ON':''}).catch(() => {});
   if (previous !== null) {
@@ -254,11 +273,13 @@ async function share(tabId,expectedOwner,{keepBackground=false}={}) {
   try {
   const hasSiteAccess = await browser.permissions.contains({origins:['<all_urls>']});
   const deadline=Date.now()+8000;
+  let mainScope=null;
   while(true) {
     if(stamp!==generation || socket!==connection || !paired)throw new Error('Sharing was stopped while the tab was being prepared.');
     try {
       await browser.tabs.executeScript(tab.id,{file:'/content.js',runAt:'document_end'});
-      await browser.tabs.sendMessage(tab.id,{type:'ping',ref_scope:await refScope()});break;
+      const reply=await browser.tabs.sendMessage(tab.id,{type:'ping',ref_scope:await refScope()},{frameId:0});
+      mainScope=reply?.ref_scope ?? null;break;
     } catch(error) {
       const pending=await browser.tabs.get(tab.id);
       if(Date.now()>=deadline || !(pending.status==='loading' || pending.url==='about:blank'))throw error;
@@ -270,6 +291,7 @@ async function share(tabId,expectedOwner,{keepBackground=false}={}) {
     throw new Error('Sharing was stopped while the tab was being prepared.');
   }
   selected = tab.id; reserved = null;
+  frames.set(0,mainScope);
   ready = true;
   continuous = hasSiteAccess;
   await browser.browserAction.setBadgeText({text:fullBrowserAccess?'ALL':'ON'}).catch(() => {});
@@ -356,8 +378,47 @@ async function waitReady(tabId, owner, connection, commandDeadline=Date.now()+80
   }
   if (selected !== tabId || owner !== ownership || socket !== connection) throw new Error('The shared tab changed.');
 }
+function forgetFrames(){frames=new Map();actedFrame=0;preparedFrame=0;}
+async function openFrame(tabId,frameId){
+  await browser.tabs.executeScript(tabId,{file:'/content.js',frameId,matchAboutBlank:true,runAt:'document_end'});
+  const reply=await browser.tabs.sendMessage(tabId,{type:'ping',ref_scope:await refScope()},{frameId});
+  if(selected!==tabId)throw new Error('Tab changed while opening the frame.');
+  frames.set(frameId,reply?.ref_scope ?? null);
+}
+// The frame whose script created a ref. Its number starts with the one of that document.
+function frameOf(ref){
+  const digits=/^ax-(\d{7,20})$/.exec(ref ?? '')?.[1];
+  if(!digits)return undefined;
+  const scope=Number(BigInt(digits)/1000000n);
+  for(const [frame,known] of frames)if(known===scope)return frame;
+}
+// What the visible frames below `parent` show, for the snapshot of `parent`.
+// A slow or refused frame is left out, so that it cannot hold up the page.
+async function readFrames(tabId,parent,options,budget={left:12},depth=0){
+  const contents={};
+  const ids=await browser.tabs.sendMessage(tabId,{type:'frames'},{frameId:parent});
+  if(!Array.isArray(ids) || depth===3)return contents;
+  await Promise.all(ids.map(async id=>{
+    if(budget.left--<=0)return;
+    const work=(async()=>{
+      if(!frames.has(id))await openFrame(tabId,id);
+      const inner=await readFrames(tabId,id,options,budget,depth+1);
+      return browser.tabs.sendMessage(tabId,{type:'frame-lines',options:{...options,frames:inner}},{frameId:id});
+    })();
+    const content=await Promise.race([work,new Promise(done=>setTimeout(done,1500))]).catch(()=>null);
+    if(content?.lines)contents[id]=content;
+  }));
+  return contents;
+}
+async function parentPoint({frame,x,y,deadline}){
+  const tabId=selected,owner=ownership,info=await browser.webNavigation.getFrame({tabId,frameId:frame});
+  if(!info || info.parentFrameId<0)throw new Error('Frame is moving or detached.');
+  if(!frames.has(info.parentFrameId))await openFrame(tabId,info.parentFrameId);
+  context.guard(owner);
+  return browser.tabs.sendMessage(tabId,{type:'frame-point',frame,x,y,deadline},{frameId:info.parentFrameId});
+}
 function documentChanged(){
-  selectedFrame=0;frameStale=false;ready=false;generation++;
+  selectedFrame=0;frameStale=false;forgetFrames();ready=false;generation++;
   if(!continuous)void stop();
 }
 // While a page loads, Firefox also reports pushState and hash changes as "loading".
@@ -377,8 +438,9 @@ async function restorePage(id) {
   try {
     if (!(await browser.permissions.contains({origins:['<all_urls>']}))) throw new Error('Website permission was removed.');
     await browser.tabs.executeScript(id,{file:'/content.js',runAt:'document_end'});
-    await browser.tabs.sendMessage(id,{type:'ping',ref_scope:await refScope()});
+    const reply = await browser.tabs.sendMessage(id,{type:'ping',ref_scope:await refScope()},{frameId:0});
     if (stamp !== generation || selected !== id || socket !== connection || !paired) return;
+    frames.set(0,reply?.ref_scope ?? null);
     ready = true;
   } catch (error) { if (stamp === generation && selected === id) await stop(); }
   finally { if (restoring === stamp) restoring = null; }
@@ -391,7 +453,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   if (request.method === 'status') {
     const target = chosen === null ? null : await browser.tabs.get(chosen);
     const [active] = target ? await browser.tabs.query({active:true,windowId:target.windowId}) : [];
-    return {connected:true,lease_id:leaseKey,fullAccess:fullBrowserAccess,execution:taskStatus()??{mode:fullBrowserAccess?'full-browser':'shared-tab',focusPolicy:fullBrowserAccess?'agent-controlled':'user-controlled',paused:false},sharing:chosen !== null,active:chosen !== null && active?.id === chosen,ready,continuous,browserAccess:await browser.permissions.contains(fullBrowserPermissions),capabilities:{trustedInput:false,trustedBinding:true,frames:'same-origin',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}};
+    return {connected:true,lease_id:leaseKey,fullAccess:fullBrowserAccess,execution:taskStatus()??{mode:fullBrowserAccess?'full-browser':'shared-tab',focusPolicy:fullBrowserAccess?'agent-controlled':'user-controlled',paused:false},sharing:chosen !== null,active:chosen !== null && active?.id === chosen,ready,continuous,browserAccess:await browser.permissions.contains(fullBrowserPermissions),capabilities:{trustedInput:false,trustedBinding:true,frames:'all',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}};
   }
   if (Date.now() >= deadline) throw new Error('Command deadline exceeded; inspect before retrying.');
   if (request.method === 'browser') {
@@ -424,12 +486,11 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   if (request.method === 'frames') return {frames:await browser.webNavigation.getAllFrames({tabId:chosen}),selectedFrame};
   if (request.method === 'frame') {
     const id=JSON.parse(request.value).frame_id;
-    const frames=await browser.webNavigation.getAllFrames({tabId:chosen});
-    if(!frames.some(frame=>frame.frameId===id))throw new Error('Frame no longer exists; list frames again.');
-    await browser.tabs.executeScript(chosen,{file:'/content.js',frameId:id,runAt:'document_end'});
-    await browser.tabs.sendMessage(chosen,{type:'ping',ref_scope:await refScope()},{frameId:id});
+    const listed=await browser.webNavigation.getAllFrames({tabId:chosen});
+    if(!listed.some(frame=>frame.frameId===id))throw new Error('Frame no longer exists; list frames again.');
+    await openFrame(chosen,id);
     if(owner!==ownership || chosen!==selected)throw new Error('Tab changed while selecting frame.');
-    selectedFrame=id;frameStale=false;
+    selectedFrame=id;actedFrame=id;frameStale=false;
     return {frameId:id,snapshot:await executeCommand({method:'snapshot'},connection,deadline)};
   }
   if(request.method==='demonstrate'){
@@ -562,7 +623,12 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   }
   if (!['snapshot','click','fill','submit','navigate','page','input_prepare','input_validate'].includes(request.method)) throw new Error('Unsupported action.');
   if(request.method==='input_validate' && JSON.parse(request.value).lease_id!==leaseKey)throw new Error('Trusted input lease was revoked.');
-  if(frameStale && request.method!=='navigate')throw new Error('The selected frame navigated; list frames and explicitly select it again.');
+  const input=['page','input_prepare'].includes(request.method)?JSON.parse(request.value):{},ref=request.ref ?? input.ref;
+  let frame=frameOf(ref) ?? selectedFrame;
+  if(request.method==='input_validate')frame=preparedFrame;
+  // Keys go to the frame that holds the focus, which the last action moved.
+  else if(input.action==='press' && !ref && frames.has(actedFrame))frame=actedFrame;
+  if(frameStale && frame===selectedFrame && request.method!=='navigate')throw new Error('The selected frame navigated; list frames and explicitly select it again.');
   const target = await browser.tabs.get(chosen);
   const [active] = await browser.tabs.query({active:true,windowId:target.windowId});
   if (!active || active.id !== chosen) throw new Error('The shared tab is not active. Return to it before continuing.');
@@ -576,14 +642,23 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     let sameDocument = false;
     try { const current = new URL(active.url); current.hash=''; const target=new URL(url.href);target.hash='';sameDocument=current.href===target.href && active.url!==url.href; } catch {}
     if (owner !== ownership || chosen !== selected || socket !== connection) throw new Error('Tab sharing changed before navigation.');
-    selectedFrame=0;frameStale=false;ready=false;generation++;
+    selectedFrame=0;frameStale=false;forgetFrames();ready=false;generation++;
     try { await browser.tabs.update(chosen,{url:url.href}); }
     catch (error) { if(chosen===selected && generation===stamp+1)ready=true;throw error; }
     if (sameDocument && chosen===selected && generation===stamp+1)ready=true;
     return {navigationStarted:true,feedback:{tab_id:chosen,frame_id:selectedFrame,url:url.href,ready:false,needs_observation:true}};
   }
+  let value=request.value;
+  if(request.method==='snapshot'){
+    const options=JSON.parse(value ?? '{}');
+    // A continuation reads the captured snapshot again, which already has its frames.
+    if(!options.offset)value=JSON.stringify({...options,frames:await readFrames(chosen,frame,options).catch(()=>({}))});
+    if (owner !== ownership || chosen !== selected || socket !== connection) throw new Error('Tab sharing changed before the action.');
+  }
+  if(request.method==='input_prepare')preparedFrame=frame;
+  if(ref || input.role)actedFrame=frame;
   let result;
-  try { result = await browser.tabs.sendMessage(chosen,{type:'action',method:request.method,ref:request.ref,value:request.value,deadline},{frameId:selectedFrame}); }
+  try { result = await browser.tabs.sendMessage(chosen,{type:'action',method:request.method,ref:request.ref,value,deadline},{frameId:frame}); }
   catch (error) {
     if (owner !== ownership || chosen !== selected || socket !== connection) throw new Error('Tab sharing changed during the action; inspect the page before retrying.');
     // Waiting is read-only and can safely resume in the next document, within
@@ -599,9 +674,9 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     }
     throw new Error(reason);
   }
-  if(result.value?.feedback)result.value.feedback={...result.value.feedback,tab_id:chosen,frame_id:selectedFrame,ready};
-  const value=request.method==='input_prepare'?{...result.value,lease_id:leaseKey,tab_id:chosen,frame_id:selectedFrame}:result.value;
-  return stamp !== generation ? {...value,navigationStarted:true} : value;
+  if(result.value?.feedback)result.value.feedback={...result.value.feedback,tab_id:chosen,frame_id:frame,ready};
+  const reply=request.method==='input_prepare'?{...result.value,lease_id:leaseKey,tab_id:chosen,frame_id:frame}:result.value;
+  return stamp !== generation ? {...reply,navigationStarted:true} : reply;
 }
 
   Object.assign(context,{
@@ -617,7 +692,8 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     },
     removed(id){if(selected===id||backgroundTask?.tabId===id)void stop();},
     updated(id,change){if(selected!==id)return;if(change.status==='loading'){if(change.url && ready)void locationChanged(id);else documentChanged();}if(change.status==='complete')void restorePage(id);},
-    frameNavigated(id,frame){if(selected===id && selectedFrame===frame)frameStale=true;},
+    frameNavigated(id,frame){if(selected!==id)return;frames.delete(frame);if(selectedFrame===frame)frameStale=true;},
+    parentPoint,
     permissionsRemoved(permissions){if(backgroundTask&&permissions.permissions?.includes('tabs')){void stop();return;}if(permissions.permissions?.some(p=>['webRequest','webRequestBlocking'].includes(p)) || permissions.origins?.includes('<all_urls>'))void stop();},
     domReady(id){void restorePage(id);}
   });

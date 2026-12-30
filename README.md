@@ -108,9 +108,10 @@ the connected bridge currently uses the installed browse CLI and extension.
 ## Status and evidence
 
 The current MCP interface has structured actions, bounded snapshots, text
-search and action batches. Same-origin iframe actions are supported. An
-experimental connected mode adds navigation and input through browse's executor
-and a basic human-handoff tool, but cross-origin frame coverage, toolbar
+search and action batches. In Firefox and Zen, a snapshot includes visible
+frames, also from other sites; in Chromium, same-origin iframe actions are
+supported. An experimental connected mode adds navigation and input through browse's executor
+and a basic human-handoff tool, but cross-origin frames in Chromium, toolbar
 take-back, full interruption and reconnect handling, and full Playwright
 compatibility remain open work. Browser actions can change websites; the MCP
 server does not supply an approval or security boundary.

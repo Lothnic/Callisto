@@ -55,6 +55,8 @@ struct Binding {
     lease: String,
     context: String,
     top: String,
+    /// Receives the input: the page, or the frame itself when another site surrounds it.
+    input: String,
     valid: AtomicBool,
 }
 #[derive(Default)]
@@ -178,7 +180,7 @@ impl Controller {
                 Duration::from_secs(1),
                 transport
                     .bidi
-                    .call("input.releaseActions", json!({"context":binding.top})),
+                    .call("input.releaseActions", json!({"context":binding.input})),
             )
             .await;
         }
@@ -219,7 +221,7 @@ impl Controller {
                     Duration::from_secs(1),
                     transport
                         .bidi
-                        .call("input.releaseActions", json!({"context":binding.top})),
+                        .call("input.releaseActions", json!({"context":binding.input})),
                 )
                 .await;
             }
@@ -258,6 +260,7 @@ impl Controller {
         let epoch = self.epoch.load(Ordering::SeqCst);
         let mut args = args.clone();
         args["nonce"] = json!(nonce());
+        args["frame_input"] = json!(true);
         let prepared = bridge
             .call_session(client, "input_prepare", None, Some(&args.to_string()))
             .await?;
@@ -325,11 +328,17 @@ impl Controller {
             }
             matches.remove(0)
         };
+        let input = if prepared["frame_input"] == true {
+            context.clone()
+        } else {
+            top.clone()
+        };
         let prior = self.state.lock().unwrap().bindings.get(&client).cloned();
         let binding = if let Some(prior) = prior.filter(|b| {
             b.lease == lease
                 && b.context == context
                 && b.top == top
+                && b.input == input
                 && b.valid.load(Ordering::SeqCst)
         }) {
             prior
@@ -341,6 +350,7 @@ impl Controller {
                 lease: lease.into(),
                 context,
                 top,
+                input,
                 valid: AtomicBool::new(true),
             })
         };
@@ -438,7 +448,7 @@ impl Controller {
             .bidi
             .call(
                 "input.performActions",
-                json!({"context":binding.top,"actions":actions}),
+                json!({"context":binding.input,"actions":actions}),
             )
             .await;
         if result.is_err() {
@@ -446,7 +456,7 @@ impl Controller {
                 Duration::from_secs(1),
                 transport
                     .bidi
-                    .call("input.releaseActions", json!({"context":binding.top})),
+                    .call("input.releaseActions", json!({"context":binding.input})),
             )
             .await;
         }

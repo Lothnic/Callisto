@@ -57,6 +57,7 @@ jobs:
           node eval/agent-comparison/fixture-activation.mjs
           node eval/agent-comparison/full-browser-control.mjs
           node packages/firefox-rs/tests/native-improvements.mjs
+          node packages/firefox-rs/tests/frames.mjs
           # The test compares with the source of the add-on that is published.
           git fetch --depth=1 origin dca1195af6553088fbd3910cd4fdded5da64cf2d
           node packages/firefox-rs/tests/published-extension.mjs
