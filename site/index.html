@@ -68,7 +68,7 @@
   </svg>
 
   <div class="hero-content">
-    <div class="hero-eyebrow"><span class="blink-dot"></span> latest version v0.3.1</div>
+    <div class="hero-eyebrow"><span class="blink-dot"></span> latest version v0.4.0</div>
     <h1>A Browser Runtime<br>For Your Agent</h1>
     <p class="hero-sub">
       Give your existing agent a way to navigate, read, and act on the web.
@@ -91,7 +91,7 @@
         <span>ax-N refs</span><span class="sep" aria-hidden="true">•</span>
         <span>12,000-char bounded snapshots</span><span class="sep" aria-hidden="true">•</span>
         <span>1440 × 900 pinned viewport</span><span class="sep" aria-hidden="true">•</span>
-        <span>Same-origin frames</span><span class="sep" aria-hidden="true">•</span>
+        <span>Iframe support</span><span class="sep" aria-hidden="true">•</span>
         <span>No model API key</span><span class="sep" aria-hidden="true">•</span>
         <span>Isolated Chromium</span><span class="sep" aria-hidden="true">•</span>
       </div>
@@ -101,7 +101,7 @@
         <span>ax-N refs</span><span class="sep">•</span>
         <span>12,000-char bounded snapshots</span><span class="sep">•</span>
         <span>1440 × 900 pinned viewport</span><span class="sep">•</span>
-        <span>Same-origin frames</span><span class="sep">•</span>
+        <span>Iframe support</span><span class="sep">•</span>
         <span>No model API key</span><span class="sep">•</span>
         <span>Isolated Chromium</span><span class="sep">•</span>
       </div>
@@ -373,7 +373,7 @@
                 <span class="step-kicker">THE LOOP / 03</span>
                 <h3>Refs, roles, and batches.</h3>
               </div>
-              <p>Click a ref, fill by role, press a chord, or send up to ten actions in one call. Same-origin frames are supported; cross-origin frames fail closed.</p>
+              <p>Click a ref, fill by role, press a chord, or send up to ten actions in one call. In Firefox and Zen, visible frames are included, also from other sites. In Chromium, only same-origin frames are supported.</p>
             </div>
             <div class="step-copy" data-copy="3" aria-hidden="true">
               <div>
@@ -465,13 +465,13 @@
         <p>Keep the tab, profile and login you already use. Pair the local bridge, then share one tab or enable full browser control for website tabs.</p>
         <p><a href="https://addons.mozilla.org/en-US/firefox/addon/callisto/">Get Callisto Bridge from Mozilla Add-ons ↗</a>, then install the local bridge below. Trusted input needs a deliberately debug-enabled browser.</p>
         <a class="zen-guide" href="https://github.com/Lothnic/callisto/blob/main/docs/getting-started.md">Set up Zen or Firefox <span aria-hidden="true">↗</span></a>
-        <p>The latest version is <strong>0.3.1</strong>, with Callisto’s new icons. Version 0.3.0 introduced <a href="https://github.com/Lothnic/Callisto/blob/main/docs/full-browser-control.md">Full browser control</a> for automatic tab selection, activation and creation. Use the store add-on with the updated local runtime.</p>
+        <p>The latest version is <strong>0.4.0</strong>. It reads and uses frames from other sites and web components, and tells the agent what an action changed. <a href="https://github.com/Lothnic/Callisto/blob/main/docs/full-browser-control.md">Full browser control</a> can select, activate and create tabs. Use the store add-on with the updated local runtime.</p>
       </div>
       <div>
         <dl class="zen-features">
           <div><dt>Work alongside your agent</dt><dd>Prepare a separate agent window, then return to your work. Preparation may focus it once. View pauses the task before showing it; Pause and Take back keep you in control. Concurrent use is verified on Zen with Linux X11.</dd></div>
           <div><dt>Trusted input</dt><dd>Native typing, form controls and pagination under the same sharing controls. Stop sharing revokes new input; an action already sent may finish.</dd></div>
-          <div><dt>Useful observations</dt><dd>Scope a snapshot, follow a stable captured revision, or read a compact diff. Open shadow roots and explicitly selected same-origin frames are supported.</dd></div>
+          <div><dt>Useful observations</dt><dd>Scope a snapshot, follow a stable captured revision, or read a compact diff. Shadow roots and visible frames are included, also from other sites.</dd></div>
           <div><dt>Network &amp; APIs</dt><dd>Inspect scoped traffic, compare requests and export draft OpenAPI. Explicit same-origin GET/HEAD replay uses the page session and refuses redirects.</dd></div>
           <div><dt>Explicit recovery</dt><dd>Uncertain writes are never replayed. Lost sharing requires reacquisition; trusted mode never silently switches to synthetic input.</dd></div>
           <div><dt>Failure evidence</dt><dd>Keep private action logs, HAR, screenshots and DOM checkpoints. Interrupted actions report unknown outcomes and missing evidence.</dd></div>
@@ -727,7 +727,7 @@
             <span class="faq-question-text">What is actually shipped today?</span>
             <svg class="faq-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.5"/></svg>
           </summary>
-          <div class="faq-answer-wrap"><div class="faq-answer"><p>Source includes Chromium Mini and the Firefox/Zen bridge, structured actions, bounded snapshots, batches and evidence tooling. The Zen bridge adds optional trusted input and scoped API inspection. The latest extension version is 0.3.1, and the source installer builds the local bridge. Local Linux alpha packaging and persistent-profile recovery checks are available. Validating store upgrades and production profiles, Windows support, and full Playwright compatibility remain open. <a href="https://github.com/Lothnic/callisto/blob/main/roadmap.md">Read the roadmap</a>.</p></div></div>
+          <div class="faq-answer-wrap"><div class="faq-answer"><p>Source includes Chromium Mini and the Firefox/Zen bridge, structured actions, bounded snapshots, batches and evidence tooling. The Zen bridge adds optional trusted input and scoped API inspection. The latest extension version is 0.4.0, and the source installer builds the local bridge. Local Linux alpha packaging and persistent-profile recovery checks are available. Validating store upgrades and production profiles, Windows support, and full Playwright compatibility remain open. <a href="https://github.com/Lothnic/callisto/blob/main/roadmap.md">Read the roadmap</a>.</p></div></div>
         </details>
       </div>
     </div>

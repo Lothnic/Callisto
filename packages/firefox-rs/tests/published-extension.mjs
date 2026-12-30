@@ -1,5 +1,5 @@
-// People update the add-on and the bridge separately. Run one plan against the add-on
-// on addons.mozilla.org and against the one in this checkout, in an owned test profile.
+// People update the add-on and the bridge separately. Run one plan against an older
+// published add-on and against the one in this checkout, in an owned test profile.
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createServer} from 'node:http';
@@ -10,7 +10,8 @@ import {promisify} from 'node:util';
 import {MCPClient} from '../../../eval/agent-comparison/mcp-client.mjs';
 import {ZenFixture} from '../../../eval/agent-comparison/zen-fixture.mjs';
 const exec=promisify(execFile),binary=resolve('packages/firefox-rs/target/debug/callisto-firefox-tab-mcp');
-// Source of the published add-on, version 0.3.1. Move this when a newer add-on is live.
+// Source of version 0.3.1, the oldest add-on that the bridge supports. The published
+// 0.4.0 is commit 8df6ce1; test it here too once the checkout's add-on differs from it.
 const published='dca1195af6553088fbd3910cd4fdded5da64cf2d';
 
 const page=`<!doctype html><title>Compatibility</title>

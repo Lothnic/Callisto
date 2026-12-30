@@ -78,7 +78,7 @@ Share gesture. **Stop sharing** releases agent tabs and disables full control.
 To install the updated runtime alongside an existing source installation:
 
 ```sh
-curl -fsSL https://callisto.lothnic.dev/install.sh | CALLISTO_INSTALL_DIR="$HOME/.local/share/callisto-zen-0.3.0" bash -s -- --backend zen --host opencode
+curl -fsSL https://callisto.lothnic.dev/install.sh | CALLISTO_INSTALL_DIR="$HOME/.local/share/callisto-zen-0.4.0" bash -s -- --backend zen --host opencode
 ```
 
 Run from your OpenCode project; the CLI registers `callisto-zen` using the

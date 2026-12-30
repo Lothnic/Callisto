@@ -74,7 +74,7 @@ notices; do not redistribute its outputs as if they were MIT-only.
 
 ## Path to 1.0
 
-Callisto remains experimental. The 0.3.1 alpha packages the current runtime for
+Callisto remains experimental. The 0.4.0 alpha packages the current runtime for
 Linux x64 testers; its extension is unsigned and temporary. The isolated
 Chromium MCP runtime works, and the Rust Firefox/Zen existing-tab bridge and
 separate BiDi runtime are implemented experiments. The bridge has pairing,

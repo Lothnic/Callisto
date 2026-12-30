@@ -2,7 +2,7 @@
 # Install the pinned experimental Callisto MCP runtime from its public repository.
 set -euo pipefail
 
-revision='6ab9ed7a902bb0872e0d508f7b5e9c860ff53358'
+revision='3326bf68fefda9414300ecfec574f826b740ba69'
 repository='https://github.com/Lothnic/Callisto.git'
 backend='zen'
 host=''
