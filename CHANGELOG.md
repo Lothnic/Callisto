@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Generate native tools, compact help and composed action schemas from one operation registry; validate entire plans before dispatch.
 - Select native tools automatically for OpenCode and preserve host-specific initialization instructions; keep explicit profile overrides.
@@ -20,6 +20,8 @@
 - Keep a tab shared when a page does not load, and let the agent navigate again.
 - Accept `actions` for the steps of a run, `id` for a tab and `duration` for a wait, and show the fields of common operations in the compact tool description.
 - In Zen, share the right tab of a new window and stop waiting 30 seconds for a viewport reset that Zen never confirms.
+
+## 0.3.1 and earlier
 
 ### Firefox and Zen runtime
 
