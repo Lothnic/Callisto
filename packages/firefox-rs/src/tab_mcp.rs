@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         Arc,
     },
     time::Duration,
@@ -35,21 +35,77 @@ use tokio_tungstenite::{
 };
 
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
+struct ExtensionConnection {
+    sender: mpsc::UnboundedSender<Value>,
+    scoped_reads: bool,
+}
+
+/// The page did not answer in time and may still carry out the request.
+#[derive(Debug)]
+struct TimedOut(&'static str);
+impl std::fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for TimedOut {}
+
 struct Bridge {
     token: String,
     port: u16,
-    connection: Mutex<Option<mpsc::UnboundedSender<Value>>>,
+    connection: Mutex<Option<ExtensionConnection>>,
     pending: Mutex<Pending>,
     next_id: AtomicU64,
     traces: Mutex<HashMap<u64, trace::Recorder>>,
     trusted: trusted_input::Controller,
+    build: tab_relay::Build,
+    clients: AtomicUsize,
+    /// Until when a paired add-on may still be on its way after the relay started.
+    extension_expected_until: Option<tokio::time::Instant>,
 }
 impl Bridge {
-    #[cfg(test)]
-    async fn call(&self, method: &str, ref_: Option<&str>, value: Option<&str>) -> Result<Value> {
-        self.call_session(0, method, ref_, value).await
+    fn new(token: String, port: u16) -> Self {
+        Self {
+            token,
+            port,
+            connection: Mutex::new(None),
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            traces: Mutex::new(HashMap::new()),
+            trusted: trusted_input::Controller::default(),
+            build: tab_relay::build(),
+            clients: AtomicUsize::new(0),
+            extension_expected_until: None,
+        }
     }
+
     async fn call_session(
+        &self,
+        session_id: u64,
+        method: &str,
+        ref_: Option<&str>,
+        value: Option<&str>,
+    ) -> Result<Value> {
+        if !method.starts_with("release") {
+            self.extension_connected().await;
+        }
+        // Up to 0.3.1 the add-on refuses commands while it saves the pairing, before
+        // it looks at them, so sending the command again cannot repeat an action.
+        let give_up = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            match self.request(session_id, method, ref_, value).await {
+                Err(error)
+                    if error.to_string() == "Browser connection was revoked."
+                        && tokio::time::Instant::now() < give_up =>
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    async fn request(
         &self,
         session_id: u64,
         method: &str,
@@ -64,9 +120,14 @@ impl Bridge {
             // Register and send while holding the connection lock so disconnect
             // cannot drain the pending table between those two operations.
             let connection = self.connection.lock().await;
-            let connection = connection.as_ref().ok_or_else(|| anyhow!("Extension not paired. Call callisto_pair, then connect and share the current tab in the extension."))?;
+            let Some(connection) = connection.as_ref() else {
+                if self.reconnecting() {
+                    bail!("The paired browser is still reconnecting, which can take a minute after a long break. No browser action dispatched. Try again shortly, or choose Connect in the Callisto extension.");
+                }
+                return Err(disconnected());
+            };
             self.pending.lock().await.insert(id, send);
-            if connection.send(message).is_err() {
+            if connection.sender.send(message).is_err() {
                 self.pending.lock().await.remove(&id);
                 bail!("The Firefox extension disconnected");
             }
@@ -75,7 +136,8 @@ impl Bridge {
             Duration::from_secs(if method == "handoff" || method == "demonstrate" {
                 125
             } else if method == "run" {
-                65
+                // Several hosts give up on a tool call after 60 seconds.
+                55
             } else if method == "page" {
                 25
             } else if method == "extract" {
@@ -91,9 +153,147 @@ impl Bridge {
             Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(error))) => Err(anyhow!(error)),
             Ok(Err(_)) => Err(anyhow!("The Firefox extension disconnected")),
-            Err(_) => Err(anyhow!("Request timed out waiting for the tab; the action may have completed. Inspect the page before retrying.")),
+            Err(_) => bail!(TimedOut("Request timed out waiting for the tab; the action may have completed. Inspect the page before retrying.")),
         }
     }
+
+    /// Whether the add-on is connected. Without a relay it retries only every 30
+    /// seconds, so give it that long to notice a relay that has just started.
+    async fn extension_connected(&self) -> bool {
+        loop {
+            if self.connection.lock().await.is_some() {
+                return true;
+            }
+            if self
+                .extension_expected_until
+                .is_none_or(|until| tokio::time::Instant::now() >= until)
+            {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Firefox delays connections that failed often: after ten minutes without a relay
+    /// the add-on needed 56 seconds. A call cannot wait that long in every host.
+    fn reconnecting(&self) -> bool {
+        self.extension_expected_until
+            .is_some_and(|until| tokio::time::Instant::now() < until + Duration::from_secs(60))
+    }
+
+    /// Refuses what the connected add-on cannot do before the first step of a plan runs.
+    async fn check_extension(&self, name: &str, args: &Value) -> Result<()> {
+        if !["callisto_pair", "callisto_input", "callisto_trace"].contains(&name) {
+            self.extension_connected().await;
+        }
+        let connection = self.connection.lock().await;
+        if connection.as_ref().is_none_or(|c| c.scoped_reads) {
+            return Ok(());
+        }
+        let steps = args["steps"].as_array().or(args["actions"].as_array());
+        let missing = match steps {
+            Some(steps) => steps.iter().find_map(|step| {
+                missing_in_0_3_1(step["action"].as_str().unwrap_or_default(), step)
+            }),
+            None => missing_in_0_3_1(name.trim_start_matches("callisto_"), args),
+        };
+        if let Some((what, instead)) = missing {
+            bail!("The connected Callisto extension cannot {what}. {instead}Update and reload the extension to use this. No browser action dispatched.");
+        }
+        Ok(())
+    }
+}
+
+/// What the add-on published as 0.3.1 lacks, with an alternative. It does not
+/// send `scopedReads` when it pairs; every later add-on does.
+fn missing_in_0_3_1(action: &str, args: &Value) -> Option<(&'static str, &'static str)> {
+    match action {
+        "read" => Some(("read passages", "Use find, or page with action text. ")),
+        "wait_for" if args.get("selector").is_some() && args.get("text").is_some() => Some((
+            "wait for text within a selector",
+            "Wait for the text or the selector alone. ",
+        )),
+        "wait_for"
+            if ["hidden", "detached"]
+                .iter()
+                .any(|state| args["state"] == *state)
+                && args.get("selector").is_none() =>
+        {
+            Some((
+                "wait for text to disappear",
+                "Wait for a selector with this state. ",
+            ))
+        }
+        "snapshot" if args["focus"].as_str().is_some_and(|focus| focus != "all") => {
+            Some(("focus a snapshot", "Use selector or query. "))
+        }
+        "browser" if args.get("tab_name").is_some() => {
+            Some(("name tabs", "Use a tab_id from tabs_list. "))
+        }
+        "drag" => Some(("drag", "")),
+        "recording" => Some(("record interactions", "")),
+        "demonstrate" => Some(("record a demonstration", "Use handoff. ")),
+        _ => None,
+    }
+}
+
+/// Step form that every published add-on understands: input actions name their
+/// target kind, extract fields are inside `spec`, and keys have their DOM names.
+fn wire_step(step: &Value) -> Value {
+    let mut wire = step.clone();
+    match step["action"].as_str().unwrap_or_default() {
+        action @ ("click" | "fill" | "submit" | "select" | "check" | "hover") => {
+            let target = if step.get("ref").is_some() {
+                "ref"
+            } else {
+                "role"
+            };
+            wire["action"] = json!(format!("{action}_{target}"));
+            wire
+        }
+        "extract" => {
+            wire.as_object_mut().unwrap().remove("action");
+            json!({"action":"extract","spec":wire})
+        }
+        "press" => {
+            wire["key"] = json!(keys::dom_chord(step["key"].as_str().unwrap_or_default()));
+            wire
+        }
+        _ => wire,
+    }
+}
+
+/// JavaScript can cut a string inside an emoji. JSON then carries half of a
+/// surrogate pair, which serde_json rejects along with the whole reply.
+fn parse_reply(message: &str) -> Option<Value> {
+    serde_json::from_str(message).ok().or_else(|| {
+        let unit = |at: usize| {
+            let escape = message.get(at..at + 6)?.strip_prefix("\\u")?;
+            u16::from_str_radix(escape, 16).ok()
+        };
+        let mut repaired = String::with_capacity(message.len());
+        let mut at = 0;
+        while let Some(next) = message[at..].find('\\').map(|offset| at + offset) {
+            repaired += &message[at..next];
+            let length = match (unit(next), unit(next + 6)) {
+                (Some(0xD800..=0xDBFF), Some(0xDC00..=0xDFFF)) => 12,
+                (Some(0xD800..=0xDFFF), _) => {
+                    repaired += "\\ufffd";
+                    at = next + 6;
+                    continue;
+                }
+                _ => 2,
+            };
+            repaired += message.get(next..next + length)?;
+            at = next + length;
+        }
+        repaired += &message[at..];
+        serde_json::from_str(&repaired).ok()
+    })
+}
+
+fn disconnected() -> anyhow::Error {
+    anyhow!("The browser is not connected. Start Zen or Firefox and choose Connect in the Callisto extension, then share the intended tab. Use callisto_pair if the extension needs a new pairing code.")
 }
 
 async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
@@ -153,7 +353,10 @@ async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
         {
             return;
         }
-        *connection = Some(tx);
+        *connection = Some(ExtensionConnection {
+            sender: tx,
+            scoped_reads: auth["scopedReads"] == true,
+        });
     }
     loop {
         tokio::select! {
@@ -164,7 +367,7 @@ async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
             incoming = ws.next() => {
                 let Some(Ok(Message::Text(message))) = incoming else { break; };
                 if message.len() > 20_000_000 { break; }
-                let Ok(response) = serde_json::from_str::<Value>(&message) else { continue; };
+                let Some(response) = parse_reply(&message) else { continue; };
                 if response["type"]=="lease_revoked" {if let Some(lease)=response["lease_id"].as_str(){bridge.trusted.revoke(lease).await;}continue;}
                 let Some(id) = response.get("id").and_then(Value::as_u64) else { continue; };
                 if let Some(waiter) = bridge.pending.lock().await.remove(&id) {
@@ -186,10 +389,6 @@ async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
     bridge.trusted.reset().await;
 }
 
-fn tools() -> Value {
-    operation_contracts::catalog()
-}
-
 fn text(value: Value) -> Value {
     if let Some(data_url) = value.get("dataUrl").and_then(Value::as_str) {
         for mime in ["image/jpeg", "image/png"] {
@@ -203,8 +402,7 @@ fn text(value: Value) -> Value {
     json!({"content":[{"type":"text","text":value.to_string()}]})
 }
 
-fn failure(error: impl Into<anyhow::Error>) -> Value {
-    let error = error.into();
+fn failure(error: anyhow::Error) -> Value {
     let mut reply = json!({"isError":true,"content":[{"type":"text","text":error.to_string()}]});
     if let Some(invalid) = error.downcast_ref::<operation_contracts::Invalid>() {
         reply["structuredContent"] = invalid.details();
@@ -214,6 +412,7 @@ fn failure(error: impl Into<anyhow::Error>) -> Value {
 async fn call_tool(bridge: &Bridge, session_id: u64, name: &str, args: &Value) -> Result<Value> {
     let normalized = operation_contracts::normalize(name, args)?;
     let args = &normalized;
+    bridge.check_extension(name, args).await?;
     if name == "callisto_trace" {
         return match args["action"].as_str().unwrap_or("") {
             "start" => {
@@ -376,24 +575,20 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
         bail!("Invalid bounded run");
     }
     let started = std::time::Instant::now();
-    let budget = Duration::from_secs(if batch { 10 } else { 60 });
-    let mut extraction = None;
+    let budget = Duration::from_secs(50);
+    let mut result = json!({"completed":steps.len(),"trusted":true});
     let mut expected_lease = None;
     for (index, step) in steps.iter().enumerate() {
         let action = step["action"]
             .as_str()
             .ok_or_else(|| anyhow!("Step action required"))?;
         let work = async {
-            use rand::RngCore;
-            let mut bytes = [0u8; 32];
-            rand::rngs::OsRng.fill_bytes(&mut bytes);
-            let nonce: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
             let binding = bridge
                 .call_session(
                     client,
                     "input_prepare",
                     None,
-                    Some(&json!({"action":"bind","nonce":nonce}).to_string()),
+                    Some(&json!({"action":"bind","nonce":trusted_input::nonce()}).to_string()),
                 )
                 .await?;
             let lease = binding["lease_id"]
@@ -427,31 +622,24 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                 input["expected_lease"] = json!(lease);
                 bridge.trusted.execute(bridge, client, &input).await?;
             } else if action == "extract" {
-                extraction = Some(
-                    bridge
-                        .trusted
-                        .extract(
-                            bridge,
-                            client,
-                            &step
-                                .as_object()
-                                .map(|o| {
-                                    Value::Object(
-                                        o.iter()
-                                            .filter(|(k, _)| k.as_str() != "action")
-                                            .map(|(k, v)| (k.clone(), v.clone()))
-                                            .collect(),
-                                    )
-                                })
-                                .unwrap_or(Value::Null),
-                        )
-                        .await?,
-                );
+                result["extraction"] = bridge.trusted.extract(bridge, client, step).await?;
+            } else if ["read", "wait_for"].contains(&action) {
+                let observation = bridge
+                    .call_session(client, "page", None, Some(&step.to_string()))
+                    .await?;
+                if action == "read" {
+                    result["passage"] = observation;
+                } else {
+                    if observation["matched"] != true {
+                        bail!("Wait did not confirm a match");
+                    }
+                    result["verification"] = json!({"step":index + 1,"matched":true});
+                }
             } else {
-                if !["navigate", "scroll", "wait", "wait_for"].contains(&action) {
+                if !["navigate", "scroll", "wait"].contains(&action) {
                     bail!("Unsupported trusted run step");
                 }
-                let result = bridge
+                bridge
                     .call_session(
                         client,
                         "run",
@@ -459,29 +647,27 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                         Some(&json!({"steps":[step]}).to_string()),
                     )
                     .await?;
-                if result.get("extraction").is_some() {
-                    extraction = Some(result["extraction"].clone());
-                }
             }
             Ok::<(), anyhow::Error>(())
         };
         match tokio::time::timeout(budget.saturating_sub(started.elapsed()), work).await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => bail!(
-                "Run stopped at step {} ({action}); earlier actions may have completed: {error}",
-                index + 1
-            ),
-            Err(_) => bail!(
-                "Request timed out in trusted run at step {}; inspect before retrying",
-                index + 1
-            ),
+            Ok(Err(error)) => {
+                let message = format!(
+                    "Run stopped at step {} ({action}); earlier actions may have completed: {error}",
+                    index + 1
+                );
+                return Err(error.context(message));
+            }
+            Err(_) => {
+                return Err(anyhow!(TimedOut("Run budget exceeded")).context(format!(
+                    "Request timed out in trusted run at step {}; inspect before retrying",
+                    index + 1
+                )))
+            }
         }
     }
-    let mut result =
-        json!({"completed":steps.len(),"elapsed_ms":started.elapsed().as_millis(),"trusted":true});
-    if let Some(extraction) = extraction {
-        result["extraction"] = extraction;
-    }
+    result["elapsed_ms"] = json!(started.elapsed().as_millis());
     result["feedback"] = bridge
         .call_session(client, "page", None, Some("{\"action\":\"feedback\"}"))
         .await
@@ -559,26 +745,10 @@ async fn call_tool_inner(
         };
     }
     if bridge.trusted.enabled(session_id) {
-        let native_action = match name {
-            "callisto_click" => Some("click"),
-            "callisto_fill" => Some("fill"),
-            "callisto_press" => Some("press"),
-            "callisto_submit" => Some("submit"),
-            "callisto_select" => Some("select"),
-            "callisto_check" => Some("check"),
-            "callisto_hover" => Some("hover"),
-            "callisto_drag" => Some("drag"),
-            _ => None,
-        };
-        if let Some(action) = native_action {
+        if let Some(action) = session_recovery::native_action(name, args) {
             let mut input = args.clone();
             input["action"] = json!(action);
             return bridge.trusted.execute(bridge, session_id, &input).await;
-        }
-        if name == "callisto_page"
-            && matches!(args["action"].as_str(), Some("hover" | "check" | "select"))
-        {
-            return bridge.trusted.execute(bridge, session_id, args).await;
         }
         if name == "callisto_extract" {
             return bridge.trusted.extract(bridge, session_id, args).await;
@@ -593,14 +763,21 @@ async fn call_tool_inner(
         "callisto_hover",
         "callisto_drag",
         "callisto_wait_for",
+        "callisto_read",
         "callisto_wait",
+        "callisto_press",
+        "callisto_scroll",
     ]
     .contains(&name)
         || (["callisto_click", "callisto_fill", "callisto_submit"].contains(&name)
             && args.get("ref").is_none())
     {
         let mut input = args.clone();
-        input["action"] = json!(name.trim_start_matches("callisto_"));
+        let action = name.trim_start_matches("callisto_");
+        input["action"] = json!(action);
+        if action == "press" {
+            input["key"] = json!(keys::dom_chord(args["key"].as_str().unwrap_or_default()));
+        }
         if name == "callisto_wait" {
             return bridge
                 .call_session(
@@ -616,22 +793,6 @@ async fn call_tool_inner(
             .await;
     }
     match name {
-        "callisto_press" => {
-            let key = args["key"]
-                .as_str()
-                .ok_or_else(|| anyhow!("key required"))?;
-            if key.is_empty() || key.len() > 40 {
-                bail!("Invalid key");
-            }
-            bridge
-                .call_session(
-                    session_id,
-                    "page",
-                    None,
-                    Some(&json!({"action":"press","key":key}).to_string()),
-                )
-                .await
-        }
         "callisto_frames" => bridge.call_session(session_id, "frames", None, None).await,
         "callisto_frame" => {
             let frame = args["frame_id"]
@@ -649,9 +810,7 @@ async fn call_tool_inner(
         "callisto_handoff" => {
             let message = args.get("message").and_then(Value::as_str);
             let legacy_prompt = args.get("prompt").and_then(Value::as_str);
-            if message.is_some_and(|m| m.trim().len() > 500)
-                || matches!((message, legacy_prompt), (Some(m), Some(p)) if m.trim() != p.trim())
-            {
+            if matches!((message, legacy_prompt), (Some(m), Some(p)) if m.trim() != p.trim()) {
                 bail!("Invalid or conflicting handoff message and prompt");
             }
             let prompt = message
@@ -661,12 +820,9 @@ async fn call_tool_inner(
             let timeout = args
                 .get("timeout_ms")
                 .and_then(Value::as_u64)
-                .unwrap_or(60000);
-            if prompt.trim().is_empty()
-                || prompt.len() > 1000
-                || !(1000..=120000).contains(&timeout)
-            {
-                bail!("Invalid handoff prompt or timeout");
+                .unwrap_or(50000);
+            if prompt.is_empty() {
+                bail!("Invalid handoff prompt");
             }
             bridge
                 .call_session(
@@ -678,8 +834,14 @@ async fn call_tool_inner(
                 .await
         }
         "callisto_capabilities" => {
-            let mut result = json!({"schemaVersion":1,"backend":"firefox-extension","mode":"connected","snapshot":"dom","sessionModel":"per-client-tab","input":{"click":"synthetic-dom","keyboard":"synthetic-dom","fill":"synthetic-dom","nativeKeyDefaults":false},"capabilities":{"trustedInput":false,"frames":"same-origin","openShadowRoots":true,"upload":true,"existingTabAdoption":true,"cancellation":true,"handoff":true,"trace":true}});
-            let connected = bridge.connection.lock().await.is_some();
+            let mut result = json!({"schemaVersion":1,"backend":"firefox-extension","mode":"connected","snapshot":"dom","sessionModel":"per-client-tab","input":{"click":"synthetic-dom","keyboard":"synthetic-dom","fill":"synthetic-dom","nativeKeyDefaults":false},"capabilities":{"frames":"same-origin","openShadowRoots":true,"upload":true,"existingTabAdoption":true,"cancellation":true,"handoff":true,"trace":true}});
+            let (connected, scoped_reads) = {
+                let connection = bridge.connection.lock().await;
+                (
+                    connection.is_some(),
+                    connection.as_ref().is_some_and(|c| c.scoped_reads),
+                )
+            };
             let extension = if connected {
                 bridge
                     .call_session(session_id, "status", None, None)
@@ -689,12 +851,11 @@ async fn call_tool_inner(
                 Value::Null
             };
             result["extensionConnected"] = json!(connected);
+            result["capabilities"]["scopedReads"] = json!(scoped_reads);
             let trusted = bridge.trusted.enabled(session_id);
-            result["input"] = if trusted {
-                json!({"click":"webdriver-bidi","keyboard":"webdriver-bidi","fill":"webdriver-bidi","nativeKeyDefaults":true,"status":bridge.trusted.status(session_id)})
-            } else {
-                result["input"].clone()
-            };
+            if trusted {
+                result["input"] = json!({"click":"webdriver-bidi","keyboard":"webdriver-bidi","fill":"webdriver-bidi","nativeKeyDefaults":true,"status":bridge.trusted.status(session_id)});
+            }
             result["capabilities"]["trustedInput"] =
                 json!(trusted && extension["trustedBinding"] == true);
             result["capabilities"]["trustedBinding"] = json!(extension["trustedBinding"] == true);
@@ -721,22 +882,15 @@ async fn call_tool_inner(
                 // though the compiled MCP facade exposes its schema.
                 result["capabilities"][feature] = json!(extension[feature].as_bool() == Some(true));
             }
-            let runtime_ready = trusted && extension["canonicalActions"] == true;
-            result["capabilities"]["browserRuntime"] = json!({"console":runtime_ready,"dialogs":runtime_ready,"viewport":runtime_ready,"fullPageScreenshot":runtime_ready,"screenshotDiff":runtime_ready,"webmcp":"requires page/browser API; use webmcp list"});
+            result["capabilities"]["browserRuntime"] = json!({"console":trusted,"dialogs":trusted,"viewport":trusted,"fullPageScreenshot":trusted,"screenshotDiff":trusted,"webmcp":"requires page/browser API; use webmcp list"});
             Ok(result)
         }
         "callisto_upload" => {
             use base64::Engine;
             use tokio::io::AsyncReadExt;
-            let ref_ = args["ref"]
-                .as_str()
-                .ok_or_else(|| anyhow!("ref required"))?;
             let paths = args["paths"]
                 .as_array()
                 .ok_or_else(|| anyhow!("paths required"))?;
-            if paths.is_empty() || paths.len() > 10 {
-                bail!("Expected 1–10 files");
-            }
             let mut remaining = 10 * 1024 * 1024usize;
             let mut files = Vec::new();
             for path in paths {
@@ -761,7 +915,7 @@ async fn call_tool_inner(
                     session_id,
                     "page",
                     None,
-                    Some(&json!({"action":"upload","ref":ref_,"files":files}).to_string()),
+                    Some(&json!({"action":"upload","ref":args["ref"],"files":files}).to_string()),
                 )
                 .await
         }
@@ -811,80 +965,33 @@ async fn call_tool_inner(
             }
             Ok(result)
         }
-        "callisto_scroll" => {
-            let x = match args.get("delta_x") {
-                Some(value) => value.as_f64().ok_or_else(|| anyhow!("Invalid delta_x"))?,
-                None => 0.0,
-            };
-            let y = args
-                .get("delta_y")
-                .and_then(Value::as_f64)
-                .ok_or_else(|| anyhow!("delta_y required"))?;
-            if !x.is_finite() || !y.is_finite() {
-                bail!("Invalid scroll delta");
-            }
-            bridge
-                .call_session(
-                    session_id,
-                    "page",
-                    None,
-                    Some(&json!({"action":"scroll","delta_x":x,"delta_y":y}).to_string()),
-                )
-                .await
-        }
         "callisto_screenshot" => {
             bridge
                 .call_session(
                     session_id,
                     "browser",
                     None,
-                    Some(&json!({"action":"screenshot"}).to_string()),
+                    Some(
+                        &json!({"action":"screenshot","format":args["format"].as_str().unwrap_or("jpeg")})
+                            .to_string(),
+                    ),
                 )
                 .await
         }
         "callisto_find" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow!("query required"))?;
-            let max = match args.get("max_matches") {
-                Some(value) => value
-                    .as_u64()
-                    .ok_or_else(|| anyhow!("Invalid max_matches"))?,
-                None => 5,
-            };
-            if query.is_empty() || query.chars().count() > 200 || !(1..=10).contains(&max) {
-                bail!("Invalid query or max_matches");
-            }
+            let max = args["max_matches"].as_u64().unwrap_or(5);
             let mut result = bridge
                 .call_session(
                     session_id,
                     "page",
                     None,
-                    Some(&json!({"action":"find","query":query}).to_string()),
+                    Some(&json!({"action":"find","query":args["query"]}).to_string()),
                 )
                 .await?;
             if let Some(matches) = result.get_mut("matches").and_then(Value::as_array_mut) {
                 matches.truncate(max as usize);
             }
             Ok(result)
-        }
-        "callisto_batch" => {
-            let steps = args
-                .get("actions")
-                .and_then(Value::as_array)
-                .ok_or_else(|| anyhow!("actions must be an array"))?;
-            if steps.is_empty() || steps.len() > 10 || args.to_string().len() > 200_000 {
-                bail!("Expected 1–10 actions, bounded to 200,000 bytes");
-            }
-            bridge
-                .call_session(
-                    session_id,
-                    "batch",
-                    None,
-                    Some(&serde_json::to_string(steps)?),
-                )
-                .await
         }
         "callisto_extract" => {
             if args.to_string().len() > 200_000 {
@@ -894,55 +1001,28 @@ async fn call_tool_inner(
                 .call_session(session_id, "extract", None, Some(&args.to_string()))
                 .await
         }
-        "callisto_run" => {
-            let steps = args
-                .get("steps")
-                .and_then(Value::as_array)
+        "callisto_run" | "callisto_batch" => {
+            // The add-on's own batch supports few actions in 0.3.1, so a batch is
+            // sent as a run that returns a snapshot.
+            let batch = name == "callisto_batch";
+            let steps = args[if batch { "actions" } else { "steps" }]
+                .as_array()
                 .ok_or_else(|| anyhow!("steps must be an array"))?;
-            if steps.is_empty() || steps.len() > 40 || args.to_string().len() > 200_000 {
-                bail!("Expected 1–40 steps, bounded to 200,000 bytes");
-            }
+            let plan = json!({"steps":steps.iter().map(wire_step).collect::<Vec<_>>(),"snapshot":batch || args["snapshot"] == true});
             bridge
-                .call_session(session_id, "run", None, Some(&args.to_string()))
+                .call_session(session_id, "run", None, Some(&plan.to_string()))
                 .await
         }
         "callisto_snapshot" => {
-            let offset = args
-                .get("offset")
-                .map(|v| {
-                    v.as_u64()
-                        .filter(|n| *n <= 10000)
-                        .ok_or_else(|| anyhow!("Invalid snapshot offset"))
-                })
-                .transpose()?
-                .unwrap_or(0);
-            let max_chars = args
-                .get("max_chars")
-                .map(|v| {
-                    v.as_u64()
-                        .filter(|n| (1000..=30000).contains(n))
-                        .ok_or_else(|| anyhow!("Invalid snapshot max_chars"))
-                })
-                .transpose()?
-                .unwrap_or(12000);
-            let mut options = args
-                .as_object()
-                .cloned()
-                .ok_or_else(|| anyhow!("Snapshot arguments must be an object"))?;
-            options.insert("offset".into(), json!(offset));
-            options.insert("max_chars".into(), json!(max_chars));
             bridge
-                .call_session(
-                    session_id,
-                    "snapshot",
-                    None,
-                    Some(&Value::Object(options).to_string()),
-                )
+                .call_session(session_id, "snapshot", None, Some(&args.to_string()))
                 .await
         }
         "callisto_status" => {
             if bridge.connection.lock().await.is_none() {
-                Ok(json!({"connected":false,"sharing":false,"active":false}))
+                Ok(
+                    json!({"connected":false,"reconnecting":bridge.reconnecting(),"sharing":false,"active":false}),
+                )
             } else {
                 let mut result = bridge
                     .call_session(session_id, "status", None, None)
@@ -952,15 +1032,8 @@ async fn call_tool_inner(
             }
         }
         "callisto_navigate" => {
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow!("url is required"))?;
-            if url.len() > 8192 {
-                bail!("URL is too long");
-            }
             bridge
-                .call_session(session_id, "navigate", None, Some(url))
+                .call_session(session_id, "navigate", None, args["url"].as_str())
                 .await
         }
         "callisto_click" | "callisto_fill" | "callisto_submit" => {
@@ -1019,12 +1092,7 @@ async fn main() -> Result<()> {
     let root = tab_relay::root()?;
     if mode.as_deref() == Some("--stop-relay") {
         let mut stream = tokio::net::UnixStream::connect(root.join("relay.sock")).await?;
-        stream
-            .write_all(b"{\"id\":0,\"method\":\"relay/shutdown\"}\n")
-            .await?;
-        use tokio::io::AsyncReadExt;
-        let _ = stream.read_u8().await;
-        return Ok(());
+        return tab_relay::stop(&mut stream).await;
     }
     if mode.as_deref() != Some("--relay") {
         return proxy(tokio::io::stdin(), tokio::io::stdout(), &root).await;
@@ -1032,7 +1100,7 @@ async fn main() -> Result<()> {
     let Some(_lock) = tab_relay::lock(&root)? else {
         return Ok(());
     };
-    let (listener, credentials) = tab_relay::listener(&root).await?;
+    let (listener, credentials, paired_before) = tab_relay::listener(&root).await?;
     let socket = root.join("relay.sock");
     if socket.exists() {
         std::fs::remove_file(&socket)?;
@@ -1040,15 +1108,12 @@ async fn main() -> Result<()> {
     let clients = tokio::net::UnixListener::bind(&socket)?;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
-    let bridge = Arc::new(Bridge {
-        token: credentials.token,
-        port: credentials.port,
-        connection: Mutex::new(None),
-        pending: Mutex::new(HashMap::new()),
-        next_id: AtomicU64::new(1),
-        traces: Mutex::new(HashMap::new()),
-        trusted: trusted_input::Controller::default(),
-    });
+    let mut bridge = Bridge::new(credentials.token, credentials.port);
+    if paired_before {
+        bridge.extension_expected_until =
+            Some(tokio::time::Instant::now() + Duration::from_secs(32));
+    }
+    let bridge = Arc::new(bridge);
     let accept_bridge = bridge.clone();
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
@@ -1060,9 +1125,11 @@ async fn main() -> Result<()> {
         let bridge = bridge.clone();
         let operations = operations.clone();
         let client_id = bridge.next_id.fetch_add(1, Ordering::Relaxed);
+        bridge.clients.fetch_add(1, Ordering::SeqCst);
         tokio::spawn(async move {
             let (read, write) = client.into_split();
             let _ = serve_mcp(read, write, bridge.clone(), operations.clone(), client_id).await;
+            bridge.clients.fetch_sub(1, Ordering::SeqCst);
             bridge
                 .pending
                 .lock()
@@ -1085,10 +1152,11 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     mut output: W,
     root: &std::path::Path,
 ) -> Result<()> {
-    let catalog = tools();
+    let catalog = operation_contracts::catalog();
     let mut profile = tool_catalog::Profile::for_client(None)?;
     let mut input = BufReader::new(input).lines();
-    let stream = tab_relay::connect(root).await?;
+    let build = tab_relay::build();
+    let (stream, mut outdated) = tab_relay::connect(root, build).await?;
     let (read, mut write) = stream.into_split();
     let mut replies = BufReader::new(read).lines();
     let mut pending = HashMap::<String, Value>::new();
@@ -1133,7 +1201,11 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     Ok(Some(line))=>{
                         let mut reply=serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
                         if let Some(id)=reply.get("id"){if let Some(request)=pending.remove(&id.to_string()){
-                            if request["method"] == "initialize" && reply["result"].is_object() { reply["result"]["instructions"] = json!(tool_catalog::instructions(profile)); }
+                            if request["method"] == "initialize" && reply["result"].is_object() {
+                                let mut instructions = tool_catalog::instructions(profile).to_owned();
+                                if outdated { instructions += &outdated_relay(); }
+                                reply["result"]["instructions"] = json!(instructions);
+                            }
                             recovery.response(&request,&mut reply);
                         }}
                         output.write_all(format!("{reply}\n").as_bytes()).await?;output.flush().await?;false
@@ -1149,12 +1221,17 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 output.write_all(format!("{reply}\n").as_bytes()).await?;
             }
             output.flush().await?;
-            let stream = tab_relay::connect(root).await?;
+            let stream;
+            (stream, outdated) = tab_relay::connect(root, build).await?;
             let (read, new_write) = stream.into_split();
             replies = BufReader::new(read).lines();
             write = new_write;
         }
     }
+}
+fn outdated_relay() -> String {
+    let runtime = std::env::current_exe().unwrap_or_default();
+    format!(" An older Callisto runtime is still running for other sessions, so recent fixes are missing. If something fails, tell the user to close other Callisto sessions or run: {} --stop-relay. That ends tab sharing in every session.", runtime.display())
 }
 async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     read: R,
@@ -1188,8 +1265,11 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 json!({"protocolVersion":params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),"capabilities":{"tools":{}},"serverInfo":{"name":"callisto-firefox-tab-mcp","version":env!("CARGO_PKG_VERSION")}})
             }
             "relay/shutdown" => std::process::exit(0),
+            "relay/status" => {
+                tab_relay::status(bridge.build, bridge.clients.load(Ordering::SeqCst))
+            }
             "ping" => json!({}),
-            "tools/list" => json!({"tools":tools()}),
+            "tools/list" => json!({"tools":operation_contracts::catalog()}),
             "tools/call" => {
                 match if was_cancelled {
                     None
@@ -1210,6 +1290,7 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             drop(_operation);
                         }
                         let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
+                        let mut dropped = false;
                         let outcome = {
                             let work = call_tool(&bridge, client_id, name, &arguments);
                             tokio::pin!(work);
@@ -1218,10 +1299,14 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                     result = &mut work => break result,
                                     incoming = stdin.next_line() => {
                                         match incoming? {
-                                            None => break Err(anyhow!("MCP client disconnected; action may have completed")),
+                                            None => {
+                                                dropped = true;
+                                                break Err(anyhow!("MCP client disconnected; action may have completed"));
+                                            }
                                             Some(line) => {
                                                 let next = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
                                                 if next["method"] == "notifications/cancelled" && next["params"]["requestId"] == id {
+                                                    dropped = true;
                                                     break Err(anyhow!("Request cancelled; action may have completed. Inspect before retrying."));
                                                 }
                                                 if next["method"] == "notifications/cancelled" {
@@ -1234,11 +1319,10 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 }
                             }
                         };
-                        if outcome.as_ref().err().is_some_and(|e| {
-                            e.to_string().starts_with("Request cancelled")
-                                || e.to_string().starts_with("Request timed out")
-                                || e.to_string().starts_with("MCP client disconnected")
-                        }) {
+                        let timed_out = outcome
+                            .as_ref()
+                            .is_err_and(|e| e.chain().any(|cause| cause.is::<TimedOut>()));
+                        if dropped || timed_out {
                             // Dropped requests cannot consume late replies. Revoke the page
                             // before allowing another queued command to run.
                             bridge
@@ -1246,9 +1330,14 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 .lock()
                                 .await
                                 .retain(|_, sender| !sender.is_closed());
-                            if let Some(recorder) = bridge.traces.lock().await.get_mut(&client_id) {
-                                if let Err(error) = recorder.interrupt() {
-                                    eprintln!("Trace interruption could not be saved: {error}");
+                            // A call that timed out has already closed its trace action.
+                            if dropped {
+                                if let Some(recorder) =
+                                    bridge.traces.lock().await.get_mut(&client_id)
+                                {
+                                    if let Err(error) = recorder.interrupt() {
+                                        eprintln!("Trace interruption could not be saved: {error}");
+                                    }
                                 }
                             }
                             bridge.trusted.cancel(client_id).await;
@@ -1310,6 +1399,80 @@ mod tests {
     };
 
     #[tokio::test]
+    async fn what_the_published_extension_lacks_is_refused_before_any_browser_action() {
+        let (bridge, _) = fixture().await;
+        let mut commands = attach(&bridge).await;
+        let click = json!({"action":"click","ref":"ax-1"});
+        for (tool, arguments) in [
+            (
+                "run",
+                json!({"steps":[click, {"action":"wait_for","selector":"#confirmation","text":"Saved"}]}),
+            ),
+            (
+                "run",
+                json!({"steps":[click, {"action":"read","selector":"#confirmation"}]}),
+            ),
+            (
+                "batch",
+                json!({"actions":[click, {"action":"drag","ref":"ax-1","target_ref":"ax-2"}]}),
+            ),
+            (
+                "run",
+                json!({"steps":[click, {"action":"wait_for","text":"Saving","state":"hidden"}]}),
+            ),
+            ("read", json!({"query":"Saved"})),
+            ("drag", json!({"ref":"ax-1","target_ref":"ax-2"})),
+            ("snapshot", json!({"focus":"main"})),
+            ("browser", json!({"action":"tab_select","tab_name":"work"})),
+            ("recording", json!({"action":"start"})),
+            ("demonstrate", json!({"message":"Show me"})),
+        ] {
+            let error = call_tool(&bridge, 1, &format!("callisto_{tool}"), &arguments)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("No browser action dispatched"),
+                "{tool}: {error}"
+            );
+            assert!(commands.try_recv().is_err(), "{tool} reached the browser");
+        }
+    }
+
+    #[tokio::test]
+    async fn plans_use_the_step_form_that_every_extension_understands() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let steps = json!([
+            {"action":"click","ref":"ax-1"},
+            {"action":"fill","role":"textbox","name":"Name","value":"Ada"},
+            {"action":"press","key":"Ctrl+Space"},
+            {"action":"extract","selector":".row","fields":{"name":"td"}}
+        ]);
+        let wire = json!([
+            {"action":"click_ref","ref":"ax-1"},
+            {"action":"fill_role","role":"textbox","name":"Name","value":"Ada"},
+            {"action":"press","key":"Control+ "},
+            {"action":"extract","spec":{"selector":".row","fields":{"name":"td"}}}
+        ]);
+        for (tool, arguments, snapshot) in [
+            ("callisto_run", json!({"steps":steps}), false),
+            ("callisto_batch", json!({"actions":steps}), true),
+        ] {
+            let cloned = bridge.clone();
+            let task = tokio::spawn(async move { call_tool(&cloned, 1, tool, &arguments).await });
+            let request = receive.recv().await.unwrap();
+            assert_eq!(request["method"], "run");
+            assert_eq!(
+                serde_json::from_str::<Value>(request["value"].as_str().unwrap()).unwrap(),
+                json!({"steps":wire,"snapshot":snapshot})
+            );
+            respond(&bridge, &request, json!({"completed":4})).await;
+            assert_eq!(task.await.unwrap().unwrap()["completed"], 4);
+        }
+    }
+
+    #[tokio::test]
     async fn snapshot_rejects_invalid_output_bounds_before_contacting_browser() {
         let (bridge, _) = fixture().await;
         for args in [
@@ -1335,8 +1498,7 @@ mod tests {
             .unwrap();
         assert_eq!(disconnected["extensionConnected"], false);
         assert_eq!(disconnected["capabilities"]["run"], false);
-        let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        let mut receive = attach(&bridge).await;
         for advertised in [
             json!({"trustedInput":false}),
             json!({"run":true,"extract":true,"selectorWait":true,"backgroundWindow":true,"fullBrowserControl":true}),
@@ -1347,14 +1509,7 @@ mod tests {
             });
             let request = receive.recv().await.unwrap();
             assert_eq!(request["method"], "status");
-            bridge
-                .pending
-                .lock()
-                .await
-                .remove(&request["id"].as_u64().unwrap())
-                .unwrap()
-                .send(Ok(json!({"capabilities":advertised})))
-                .unwrap();
+            respond(&bridge, &request, json!({"capabilities":advertised})).await;
             let result = task.await.unwrap().unwrap();
             assert_eq!(result["extensionConnected"], true);
             for feature in [
@@ -1379,29 +1534,13 @@ mod tests {
     #[tokio::test]
     async fn deferred_cancellation_prevents_later_dispatch() {
         let (bridge, _) = fixture().await;
-        let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
-        let (mut client, server) = tokio::io::duplex(8192);
-        let (read, write) = tokio::io::split(server);
-        let task = tokio::spawn(serve_mcp(
-            read,
-            write,
-            bridge.clone(),
-            Arc::new(Mutex::new(())),
-            101,
-        ));
+        let mut receive = attach(&bridge).await;
+        let (mut client, task) = serve(&bridge, Arc::default(), 101);
         client.write_all(b"{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_snapshot\",\"arguments\":{}}}\n").await.unwrap();
         let first = receive.recv().await.unwrap();
         client.write_all(b"{\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_click\",\"arguments\":{\"ref\":\"ax-1\"}}}\n{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2}}\n").await.unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
-        bridge
-            .pending
-            .lock()
-            .await
-            .remove(&first["id"].as_u64().unwrap())
-            .unwrap()
-            .send(Ok(json!({"text":"ok"})))
-            .unwrap();
+        respond(&bridge, &first, json!({"text":"ok"})).await;
         let mut lines = BufReader::new(client).lines();
         assert!(lines.next_line().await.unwrap().unwrap().contains("ok"));
         assert!(lines
@@ -1418,17 +1557,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn timed_out_extraction_revokes_before_returning() {
         let (bridge, _) = fixture().await;
-        let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
-        let (mut client, server) = tokio::io::duplex(8192);
-        let (read, write) = tokio::io::split(server);
-        let task = tokio::spawn(serve_mcp(
-            read,
-            write,
-            bridge.clone(),
-            Arc::new(Mutex::new(())),
-            101,
-        ));
+        let mut receive = attach(&bridge).await;
+        let (mut client, task) = serve(&bridge, Arc::default(), 101);
         client.write_all(b"{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_extract\",\"arguments\":{\"selector\":\".row\",\"fields\":{\"name\":{}}}}}\n").await.unwrap();
         let extract = receive.recv().await.unwrap();
         assert_eq!(extract["method"], "extract");
@@ -1436,20 +1566,158 @@ mod tests {
         let release = receive.recv().await.unwrap();
         assert_eq!(release["method"], "release");
         assert_eq!(release["session"], 101);
-        bridge
-            .pending
-            .lock()
-            .await
-            .remove(&release["id"].as_u64().unwrap())
-            .unwrap()
-            .send(Ok(json!({"released":true})))
-            .unwrap();
+        respond(&bridge, &release, json!({"released":true})).await;
         let mut client = BufReader::new(client).lines();
         let response = client.next_line().await.unwrap().unwrap();
         assert!(response.contains("Request timed out"));
         assert!(bridge.pending.lock().await.is_empty());
         drop(client);
         task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timeout_inside_a_trusted_run_is_still_recognized() {
+        let (bridge, _) = fixture().await;
+        let _receive = attach(&bridge).await;
+        let plan = json!({"steps":[{"action":"scroll","to":"bottom"}]});
+        let error = run_trusted(&bridge, 1, "callisto_run", &plan)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().starts_with("Run stopped at step 1"));
+        assert!(error.to_string().contains("timed out waiting for the tab"));
+        assert!(error.chain().any(|cause| cause.is::<TimedOut>()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_out_call_leaves_no_capture_error_in_the_trace() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("trace");
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let (client, task) = serve(&bridge, Arc::default(), 101);
+        let (read, mut write) = tokio::io::split(client);
+        let mut replies = BufReader::new(read).lines();
+        let call = |name: &str, arguments: Value| {
+            let request =
+                json!({"id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+            format!("{request}\n")
+        };
+        let start = json!({"action":"start","directory":directory,"screenshots":true});
+        write
+            .write_all(call("callisto_trace", start).as_bytes())
+            .await
+            .unwrap();
+        replies.next_line().await.unwrap().unwrap();
+        write
+            .write_all(call("callisto_browser", json!({"action":"tabs_list"})).as_bytes())
+            .await
+            .unwrap();
+        assert_eq!(receive.recv().await.unwrap()["method"], "browser");
+        let release = receive.recv().await.unwrap();
+        assert_eq!(release["method"], "release");
+        respond(&bridge, &release, json!({"released":true})).await;
+        let reply = replies.next_line().await.unwrap().unwrap();
+        assert!(reply.contains("Request timed out"));
+        write
+            .write_all(call("callisto_trace", json!({"action":"stop"})).as_bytes())
+            .await
+            .unwrap();
+        let export = receive.recv().await.unwrap();
+        respond(&bridge, &export, json!({})).await;
+        replies.next_line().await.unwrap().unwrap();
+        let manifest: Value =
+            serde_json::from_slice(&std::fs::read(directory.join("manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(manifest["failed_actions"], 1);
+        assert_eq!(manifest["capture_errors"], 0);
+        assert_eq!(manifest["complete"], true);
+        drop((replies, write));
+        task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn first_call_waits_for_a_paired_extension_to_reconnect() {
+        let mut bridge = Bridge::new("a".repeat(64), 0);
+        let started = tokio::time::Instant::now();
+        bridge.extension_expected_until = Some(started + Duration::from_secs(32));
+        let bridge = Arc::new(bridge);
+        let cloned = bridge.clone();
+        let call =
+            tokio::spawn(
+                async move { call_tool(&cloned, 1, "callisto_snapshot", &json!({})).await },
+            );
+        tokio::time::sleep(Duration::from_secs(29)).await;
+        let mut receive = attach(&bridge).await;
+        let request = receive.recv().await.unwrap();
+        respond(&bridge, &request, json!({"text":"ok"})).await;
+        assert_eq!(call.await.unwrap().unwrap()["text"], "ok");
+
+        *bridge.connection.lock().await = None;
+        let status = call_tool(&bridge, 1, "callisto_status", &json!({})).await;
+        let status = status.unwrap();
+        assert_eq!(status["connected"], false);
+        assert_eq!(status["reconnecting"], true);
+        assert!(started.elapsed() < Duration::from_secs(33));
+        let none = json!({});
+        let call = || call_tool(&bridge, 1, "callisto_snapshot", &none);
+        let error = call().await.unwrap_err().to_string();
+        assert!(error.contains("still reconnecting"), "{error}");
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let error = call().await.unwrap_err().to_string();
+        assert!(error.contains("not connected"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_command_during_pairing_is_sent_again() {
+        let bridge = Arc::new(Bridge::new("a".repeat(64), 0));
+        let mut receive = attach(&bridge).await;
+        let cloned = bridge.clone();
+        let call =
+            tokio::spawn(async move { call_tool(&cloned, 1, "callisto_status", &json!({})).await });
+        let request = receive.recv().await.unwrap();
+        let waiter = bridge
+            .pending
+            .lock()
+            .await
+            .remove(&request["id"].as_u64().unwrap());
+        let _ = waiter
+            .unwrap()
+            .send(Err("Browser connection was revoked.".into()));
+        let request = receive.recv().await.unwrap();
+        respond(&bridge, &request, json!({"sharing":false})).await;
+        assert_eq!(call.await.unwrap().unwrap()["sharing"], false);
+    }
+
+    #[test]
+    fn half_an_emoji_does_not_lose_the_reply() {
+        let parse = |text: &str| parse_reply(&format!(r#"{{"id":1,"result":"{text}"}}"#));
+        for (text, expected) in [
+            (r"cut \ud83d", "cut \u{fffd}"),
+            (r"\ude00 cut", "\u{fffd} cut"),
+            (r"\ud83d\ud83d\ude00", "\u{fffd}\u{1f600}"),
+            (r"\\ud83d \n é \ud83d", "\\ud83d \n é \u{fffd}"),
+        ] {
+            assert_eq!(parse(text).unwrap()["result"], expected, "{text}");
+        }
+        assert!(parse_reply("{\"id\":1").is_none());
+        assert!(parse_reply("\\").is_none());
+    }
+
+    #[tokio::test]
+    async fn extension_screenshot_uses_the_requested_format() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        for (arguments, format) in [(json!({}), "jpeg"), (json!({"format":"png"}), "png")] {
+            let cloned = bridge.clone();
+            let task = tokio::spawn(async move {
+                call_tool(&cloned, 1, "callisto_screenshot", &arguments).await
+            });
+            let request = receive.recv().await.unwrap();
+            let sent: Value = serde_json::from_str(request["value"].as_str().unwrap()).unwrap();
+            assert_eq!(sent, json!({"action":"screenshot","format":format}));
+            respond(&bridge, &request, json!({})).await;
+            task.await.unwrap().unwrap();
+        }
     }
 
     #[tokio::test]
@@ -1469,25 +1737,14 @@ mod tests {
     #[tokio::test]
     async fn human_handoff_does_not_block_another_clients_status() {
         let (bridge, _) = fixture().await;
-        let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
+        let mut receive = attach(&bridge).await;
         let operations = Arc::new(Mutex::new(()));
-        let (mut first, server) = tokio::io::duplex(8192);
-        let (read, write) = tokio::io::split(server);
-        let a = tokio::spawn(serve_mcp(
-            read,
-            write,
-            bridge.clone(),
-            operations.clone(),
-            101,
-        ));
+        let (mut first, a) = serve(&bridge, operations.clone(), 101);
         first.write_all(b"{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_handoff\",\"arguments\":{\"message\":\"Confirm fixture\"}}}\n").await.unwrap();
         let handoff = receive.recv().await.unwrap();
         assert_eq!(handoff["session"], 101);
         assert_eq!(handoff["method"], "handoff");
-        let (mut second, server) = tokio::io::duplex(8192);
-        let (read, write) = tokio::io::split(server);
-        let b = tokio::spawn(serve_mcp(read, write, bridge.clone(), operations, 202));
+        let (mut second, b) = serve(&bridge, operations, 202);
         second.write_all(b"{\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_status\",\"arguments\":{}}}\n").await.unwrap();
         let status = tokio::time::timeout(Duration::from_secs(1), receive.recv())
             .await
@@ -1495,14 +1752,7 @@ mod tests {
             .unwrap();
         assert_eq!(status["session"], 202);
         assert_eq!(status["method"], "status");
-        bridge
-            .pending
-            .lock()
-            .await
-            .remove(&status["id"].as_u64().unwrap())
-            .unwrap()
-            .send(Ok(json!({"connected":true})))
-            .unwrap();
+        respond(&bridge, &status, json!({"connected":true})).await;
         let mut second = BufReader::new(second).lines();
         assert!(second
             .next_line()
@@ -1517,14 +1767,7 @@ mod tests {
         let release = receive.recv().await.unwrap();
         assert_eq!(release["session"], 101);
         assert_eq!(release["method"], "release");
-        bridge
-            .pending
-            .lock()
-            .await
-            .remove(&release["id"].as_u64().unwrap())
-            .unwrap()
-            .send(Ok(json!({"released":true})))
-            .unwrap();
+        respond(&bridge, &release, json!({"released":true})).await;
         let mut first = BufReader::new(first).lines();
         assert!(first
             .next_line()
@@ -1575,23 +1818,13 @@ mod tests {
                 .unwrap_err();
             assert!(error.to_string().contains("args.action"));
         }
-        assert!(bridge.pending.lock().await.is_empty());
     }
 
     #[tokio::test]
     async fn cancellation_revokes_before_returning_and_cleans_pending() {
         let (bridge, _) = fixture().await;
-        let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
-        let (mut client, server) = tokio::io::duplex(8192);
-        let (read, write) = tokio::io::split(server);
-        let task = tokio::spawn(serve_mcp(
-            read,
-            write,
-            bridge.clone(),
-            Arc::new(Mutex::new(())),
-            9,
-        ));
+        let mut receive = attach(&bridge).await;
+        let (mut client, task) = serve(&bridge, Arc::default(), 9);
         client.write_all(b"{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_snapshot\",\"arguments\":{}}}\n").await.unwrap();
         assert_eq!(receive.recv().await.unwrap()["method"], "snapshot");
         client
@@ -1603,15 +1836,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(revoke["method"], "release");
-        let id = revoke["id"].as_u64().unwrap();
-        bridge
-            .pending
-            .lock()
-            .await
-            .remove(&id)
-            .unwrap()
-            .send(Ok(json!({"released":true})))
-            .unwrap();
+        respond(&bridge, &revoke, json!({"released":true})).await;
         let mut lines = BufReader::new(client).lines();
         let response = lines.next_line().await.unwrap().unwrap();
         assert!(response.contains("Request cancelled"));
@@ -1623,29 +1848,13 @@ mod tests {
     #[tokio::test]
     async fn client_release_is_scoped_to_its_session_on_the_wire() {
         let (bridge, _) = fixture().await;
-        let (send, mut receive) = mpsc::unbounded_channel();
-        *bridge.connection.lock().await = Some(send);
-        let (mut client, server) = tokio::io::duplex(8192);
-        let (read, write) = tokio::io::split(server);
-        let task = tokio::spawn(serve_mcp(
-            read,
-            write,
-            bridge.clone(),
-            Arc::new(Mutex::new(())),
-            8,
-        ));
+        let mut receive = attach(&bridge).await;
+        let (mut client, task) = serve(&bridge, Arc::default(), 8);
         client.write_all(b"{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"callisto_close\",\"arguments\":{}}}\n").await.unwrap();
         let command = receive.recv().await.unwrap();
         assert_eq!(command["session"], 8);
         assert_eq!(command["method"], "release");
-        bridge
-            .pending
-            .lock()
-            .await
-            .remove(&command["id"].as_u64().unwrap())
-            .unwrap()
-            .send(Ok(json!({"released":true})))
-            .unwrap();
+        respond(&bridge, &command, json!({"released":true})).await;
         let mut lines = BufReader::new(client).lines();
         assert!(lines
             .next_line()
@@ -1660,15 +1869,7 @@ mod tests {
     async fn fixture() -> (Arc<Bridge>, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let bridge = Arc::new(Bridge {
-            token: "a".repeat(64),
-            port,
-            connection: Mutex::new(None),
-            pending: Mutex::new(HashMap::new()),
-            next_id: AtomicU64::new(1),
-            traces: Mutex::new(HashMap::new()),
-            trusted: trusted_input::Controller::default(),
-        });
+        let bridge = Arc::new(Bridge::new("a".repeat(64), port));
         let shared = bridge.clone();
         tokio::spawn(async move {
             if let Ok((socket, _)) = listener.accept().await {
@@ -1676,6 +1877,34 @@ mod tests {
             }
         });
         (bridge, format!("ws://127.0.0.1:{port}"))
+    }
+    async fn attach(bridge: &Bridge) -> mpsc::UnboundedReceiver<Value> {
+        let (sender, receive) = mpsc::unbounded_channel();
+        *bridge.connection.lock().await = Some(ExtensionConnection {
+            sender,
+            scoped_reads: false,
+        });
+        receive
+    }
+    async fn respond(bridge: &Bridge, request: &Value, result: Value) {
+        bridge
+            .pending
+            .lock()
+            .await
+            .remove(&request["id"].as_u64().unwrap())
+            .unwrap()
+            .send(Ok(result))
+            .unwrap();
+    }
+    fn serve(
+        bridge: &Arc<Bridge>,
+        operations: Arc<Mutex<()>>,
+        client_id: u64,
+    ) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<Result<()>>) {
+        let (client, server) = tokio::io::duplex(8192);
+        let (read, write) = tokio::io::split(server);
+        let task = serve_mcp(read, write, bridge.clone(), operations, client_id);
+        (client, tokio::spawn(task))
     }
     fn request(url: &str, origin: &str) -> tokio_tungstenite::tungstenite::http::Request<()> {
         let mut request = url.into_client_request().unwrap();
@@ -1705,10 +1934,11 @@ mod tests {
             ))
             .await
             .unwrap();
-        let _ = tokio::time::timeout(Duration::from_secs(2), socket.next())
+        let reply = tokio::time::timeout(Duration::from_secs(2), socket.next())
             .await
             .unwrap();
-        assert!(bridge.call("snapshot", None, None).await.is_err());
+        assert!(!matches!(reply, Some(Ok(Message::Text(_)))));
+        assert!(bridge.connection.lock().await.is_none());
     }
     #[tokio::test]
     async fn paired_extension_receives_and_answers_scoped_commands() {
@@ -1731,12 +1961,6 @@ mod tests {
             serde_json::from_str::<Value>(&ack).unwrap()["type"],
             "paired"
         );
-        for _ in 0..100 {
-            if bridge.connection.lock().await.is_some() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
         let responder = tokio::spawn(async move {
             let Some(Ok(Message::Text(text))) = socket.next().await else {
                 panic!("missing command")
@@ -1755,7 +1979,7 @@ mod tests {
                 .unwrap();
         });
         let result = bridge
-            .call("fill", Some("ax-123"), Some("hello"))
+            .call_session(0, "fill", Some("ax-123"), Some("hello"))
             .await
             .unwrap();
         assert_eq!(result["completed"], true);

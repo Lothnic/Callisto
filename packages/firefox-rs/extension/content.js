@@ -56,26 +56,41 @@
     if (el.tagName === 'TEXTAREA') return 'textbox';
     if (el.tagName === 'SELECT') return 'combobox';
     if (el.tagName === 'INPUT') {
-      const type = (el.type || '').toLowerCase();
-      if (type === 'hidden') return '';
+      const type = el.type;
       if (['checkbox','radio'].includes(type)) return type;
       if (['button','submit','reset'].includes(type)) return 'button';
       return type === 'search' ? 'searchbox' : 'textbox';
     }
     if (/^H[1-6]$/.test(el.tagName)) return 'heading';
     const textRoles={P:'paragraph',LI:'listitem',TD:'cell',TH:'columnheader',DT:'term',DD:'definition',PRE:'code',BLOCKQUOTE:'blockquote'};
-    if(textRoles[el.tagName])return textRoles[el.tagName];
-    return '';
+    return textRoles[el.tagName] || '';
   }
   const clean = text => String(text || '').replace(/\s+/g,' ').trim();
   function composedClosest(el,selector) {
     for(let node=el;node;node=node.parentElement||node.getRootNode()?.host)if(node.matches(selector))return node;
     return null;
   }
+  function composedContains(el,node) {
+    for(;node;node=node.parentElement||node.getRootNode()?.host)if(node===el)return true;
+    return false;
+  }
+  function hitTest(el) {
+    const box=el.getBoundingClientRect();
+    const x=Math.max(0,box.left)+(Math.min(innerWidth,box.right)-Math.max(0,box.left))/2;
+    const y=Math.max(0,box.top)+(Math.min(innerHeight,box.bottom)-Math.max(0,box.top))/2;
+    let hit=document.elementFromPoint(x,y);
+    while(hit?.shadowRoot){
+      const inner=hit.shadowRoot.elementFromPoint(x,y);
+      if(!inner || inner===hit)break;
+      hit=inner;
+    }
+    return {x,y,received:composedContains(el,hit)};
+  }
   function name(el) {
     const labelled = el.getAttribute('aria-labelledby');
-    const labels = labelled?.split(/\s+/).map(id => clean(document.getElementById(id)?.textContent)).filter(Boolean).join(' ');
-    return clean(el.getAttribute('aria-label') || labels || [...(el.labels || [])].map(e=>e.innerText).join(' ') || el.getAttribute('alt') || el.getAttribute('placeholder') || el.innerText || el.getAttribute('title') || (el.matches('input[type=submit],button[type=submit]') ? (el.value || 'Submit') : ''));
+    const root = el.getRootNode(), ids = root.getElementById ? root : document;
+    const labels = labelled?.split(/\s+/).map(id => clean(ids.getElementById(id)?.textContent)).filter(Boolean).join(' ');
+    return clean(el.getAttribute('aria-label') || labels || [...(el.labels || [])].map(e=>e.innerText).join(' ') || el.getAttribute('alt') || el.getAttribute('placeholder') || el.innerText || el.getAttribute('title') || (el.matches('input[type=button],input[type=submit],input[type=reset],button[type=submit]') ? el.value || {submit:'Submit',reset:'Reset'}[el.type] : ''));
   }
   function visible(el) {
     const rect = el.getBoundingClientRect(), css = getComputedStyle(el);
@@ -137,14 +152,13 @@
     if(args.action==='drag'){
       if(el.draggable)throw new Error('Trusted HTML5 drag/drop is unsupported by this Firefox adapter. Explicitly disable trusted input for synthetic HTML drag/drop, or use handoff.');
       dropTarget=current.get(args.target_ref);
-      if(!dropTarget?.isConnected)throw new Error('Unknown or stale drop target; capture a new snapshot.');
       await actionable(args.target_ref,'click',deadline);
     }
     let submit_via='click';
     if(args.action==='submit'){
       const form=el.form;if(!form || !HTMLFormElement.prototype.checkValidity.call(form))throw new Error('Target needs a valid associated form.');
-      const submitSelector='button[type=submit],button:not([type]),input[type=submit]';
-      const button=el.matches(submitSelector)?el:[...form.elements].find(node=>node.matches(submitSelector) && !node.disabled && visible(node));
+      const submitSelector='button[type=submit],button:not([type]),input[type=submit],input[type=image]';
+      const button=el.matches(submitSelector)?el:[...form.elements,...form.querySelectorAll('input[type=image]')].find(node=>node.matches(submitSelector) && !node.disabled && visible(node));
       if(button)el=button;else if(el.matches('input:not([type=checkbox]):not([type=radio]),textarea'))submit_via='enter';else throw new Error('No supported native submit control.');
     }
     if(args.action==='check' && (!el.matches('input[type=checkbox]') || typeof args.checked!=='boolean'))throw new Error('Trusted check requires a checkbox and checked boolean.');
@@ -167,7 +181,7 @@
     };
     const coordinates=point?pointInTop():{};
     if(dropTarget){const drop=pointInTop(dropTarget);coordinates.target_x=drop.x;coordinates.target_y=drop.y;}
-    preparedInput.coordinates=coordinates;preparedInput.pointInTop=pointInTop;
+    preparedInput.pointInTop=pointInTop;
     return {nonce:args.nonce,url:location.href,action:args.action,...coordinates,submit_via,select_steps,...(args.action==='select'?{value:args.value}:{}),skip:args.action==='check' && el.checked===args.checked};
   }
   let snapshotCache=null,diffBaselines=new Map(),snapshotRevision=0,domVersion=0;
@@ -214,8 +228,7 @@
         }
       };
       let omitted=0;
-      const insideRoot=el=>{for(let node=el;node;node=node.parentElement||node.getRootNode()?.host)if(node===root)return true;return false;};
-      if(root!==document){for(const el of elements(document,controls))if(visible(el)&&!insideRoot(el)&&!(focus!=='all'&&scope.retain_navigation&&composedClosest(el,'header,nav,[role=banner],[role=navigation]')))omitted++;}
+      if(root!==document){for(const el of elements(document,controls))if(visible(el)&&!composedContains(root,el)&&!(focus!=='all'&&scope.retain_navigation&&composedClosest(el,'header,nav,[role=banner],[role=navigation]')))omitted++;}
       for(const el of candidates()){
         if(!visible(el))continue;
         let r=role(el),fullName;
@@ -246,7 +259,7 @@
       }
       const revision=`${documentRevision}:${++snapshotRevision}`;
       const baselineKey=JSON.stringify(scope);
-      diffBaselines.delete(baselineKey);diffBaselines.set(baselineKey,{scope,lines,revision});
+      diffBaselines.delete(baselineKey);diffBaselines.set(baselineKey,{lines,revision});
       if(diffBaselines.size>8)diffBaselines.delete(diffBaselines.keys().next().value);
       snapshotCache={scope,omitted,lines:output,refs:current,revision,baseRevision,orderChanged,version:domVersion,captureTruncated,diff:options.diff===true,url:location.href,title:withoutTitleMarker(document.title)};
     }else{
@@ -265,12 +278,11 @@
     if(truncated)warnings.push('Continue with next_offset and revision to read this captured snapshot.');
     return {url:cache.url,title:cache.title,text:lines.join('\n'),offset,next_offset:truncated?cursor:null,truncated,revision:cache.revision,base_revision:cache.baseRevision,order_changed:cache.orderChanged,diff:cache.diff,live_changed:cache.version!==domVersion,capture_truncated:cache.captureTruncated,omitted:cache.omitted,scope:cache.scope,warnings};
   }
-  async function actionable(ref, action, deadline = Date.now() + 2000) {
+  async function actionable(ref, action, deadline) {
     deadline = Math.min(deadline, Date.now() + 2000);
     const expectedLease = lease;
     let lastError;
     for (;;) {
-      if (expectedLease !== lease) throw new Error('Sharing changed before the action.');
       try { return await checkActionable(ref, action, deadline, expectedLease); }
       catch (error) {
         // Only retry preconditions: an input event is never dispatched twice.
@@ -323,15 +335,8 @@
     if (Date.now() >= deadline) throw new Error('Action deadline exceeded; inspect before retrying.');
     const b = el.getBoundingClientRect();
     if ([a.x-b.x,a.y-b.y,a.width-b.width,a.height-b.height].some(n => Math.abs(n) > .25)) throw new Error('Target is moving.');
-    const x = Math.max(0,b.left) + (Math.min(innerWidth,b.right)-Math.max(0,b.left))/2;
-    const y = Math.max(0,b.top) + (Math.min(innerHeight,b.bottom)-Math.max(0,b.top))/2;
-    let hit = document.elementFromPoint(x,y);
-    while (hit?.shadowRoot) {
-      const inner = hit.shadowRoot.elementFromPoint(x,y);
-      if (!inner || inner === hit) break;
-      hit = inner;
-    }
-    if (!hit || !(hit === el || el.contains(hit))) throw new Error('Target is covered or not receiving events.');
+    const {x,y,received} = hitTest(el);
+    if (!received) throw new Error('Target is covered or not receiving events.');
     let px=x,py=y;
     for(const {host,parent,rect} of frames) {
       const now=host.getBoundingClientRect();
@@ -351,17 +356,23 @@
     const timeout = args.timeout_ms ?? 5000;
     if (!Number.isInteger(timeout) || timeout < 100 || timeout > 20000) throw new Error('wait_for timeout_ms must be an integer from 100 to 20000.');
     const bySelector = args.selector !== undefined;
+    const byText = args.text !== undefined;
     const state = args.state ?? 'visible';
+    if (!['visible','hidden','attached','detached'].includes(state)) throw new Error('Invalid wait state.');
     if (bySelector) {
       if (typeof args.selector !== 'string' || !args.selector || args.selector.length > 500) throw new Error('wait_for requires a selector (1-500 characters).');
-      if (!['visible','hidden','attached','detached'].includes(state)) throw new Error('Invalid wait state.');
       try { queryDeep(document,args.selector); } catch { throw new Error('Invalid wait selector.'); }
-    } else if (typeof args.text !== 'string' || !args.text || args.text.length > 500) throw new Error('wait_for requires text (1-500 characters) or a selector.');
+      if (byText && state !== 'visible') throw new Error('Text within a selector requires state visible.');
+    }
+    if ((!bySelector || byText) && (typeof args.text !== 'string' || !args.text || args.text.length > 500)) {
+      throw new Error('wait_for requires text (1-500 characters) or a selector.');
+    }
+    const needle = byText ? args.text.toLowerCase() : null;
     const deadline = Math.min(commandDeadline, Date.now() + timeout);
     return new Promise((resolve, reject) => {
       let timer, observer;
       const finish = error => {
-        clearTimeout(timer); observer?.disconnect(); pendingWaits.delete(finish);
+        clearTimeout(timer); observer.disconnect(); pendingWaits.delete(finish);
         error ? reject(new Error(error)) : resolve({matched:true});
       };
       const check = () => {
@@ -371,9 +382,14 @@
         if (Date.now() >= deadline) return finish('wait_for timed out; inspect the page before retrying.');
         let matched;
         if (bySelector) {
-          const el = queryDeep(document,args.selector)[0];
-          matched = state === 'attached' ? !!el : state === 'detached' ? !el : state === 'visible' ? !!el && visible(el) : !el || !visible(el);
-        } else matched = (document.body?.innerText || '').toLowerCase().includes(args.text.toLowerCase());
+          const matches = queryDeep(document,args.selector);
+          if (byText) {
+            matched = matches.some(el => visible(el) && (el.innerText ?? '').toLowerCase().includes(needle));
+          } else {
+            const el = matches[0];
+            matched = state === 'attached' ? !!el : state === 'detached' ? !el : state === 'visible' ? !!el && visible(el) : !el || !visible(el);
+          }
+        } else matched = (document.body?.innerText || '').toLowerCase().includes(needle) === ['visible','attached'].includes(state);
         if (matched) return finish();
         timer = setTimeout(check, Math.min(50, Math.max(0, deadline - Date.now())));
       };
@@ -383,13 +399,47 @@
       check();
     });
   }
-  // Structured extraction. Keep behaviour identical to extract.ts in the
-  // Chromium backend; both are covered by the shared contract tests.
+  function readPassage(args) {
+    const limit = args.max_chars ?? 800;
+    if (!Number.isInteger(limit) || limit < 256 || limit > 4000) {
+      throw new Error('read max_chars must be an integer from 256 to 4000.');
+    }
+    let scope = document.body;
+    if (args.selector !== undefined) {
+      if (typeof args.selector !== 'string' || !args.selector || [...args.selector].length > 500) {
+        throw new Error('read selector must be 1–500 characters.');
+      }
+      let matches;
+      try { matches = queryDeep(document,args.selector).filter(visible); }
+      catch { throw new Error('Invalid read selector.'); }
+      if (matches.length !== 1) throw new Error('read selector must match exactly one visible element.');
+      [scope] = matches;
+    }
+    const source = {url:location.href,title:withoutTitleMarker(document.title)};
+    const rendered = scope?.innerText;
+    if (typeof rendered !== 'string') throw new Error('This scope does not expose rendered text.');
+    let start = 0;
+    if (args.query !== undefined) {
+      if (typeof args.query !== 'string' || !args.query || [...args.query].length > 100) {
+        throw new Error('read query must be 1–100 characters.');
+      }
+      const literal = args.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = new RegExp(literal,'iu').exec(rendered);
+      if (!match) return {...source,found:false};
+      const contextBefore = Math.floor((limit - match[0].length) / 2);
+      start = Math.max(0, Math.min(match.index - contextBefore, rendered.length - limit));
+    }
+    let end = Math.min(start + limit,rendered.length);
+    // Keep the excerpt contiguous without splitting a surrogate pair at its edges.
+    if (rendered.charCodeAt(start) >= 0xDC00 && rendered.charCodeAt(start) <= 0xDFFF) start++;
+    if (rendered.charCodeAt(end - 1) >= 0xD800 && rendered.charCodeAt(end - 1) <= 0xDBFF) end--;
+    return {...source,found:true,text:rendered.slice(start,end),truncated_before:start>0,truncated_after:end<rendered.length};
+  }
+  // Structured extraction. Keep aligned with packages/mini/src/extract.ts; unlike it, this also searches open shadow roots.
   function extractPage(spec) {
     if (!spec || typeof spec.selector !== 'string' || !spec.selector || spec.selector.length > 500) throw new Error('A row selector (1-500 characters) is required.');
     const entries = Object.entries(spec.fields || {});
     if (!entries.length || entries.length > 20) throw new Error('Provide 1-20 fields.');
-    const cleanText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
     let rows = [];
     try { rows = queryDeep(document,spec.selector); }
     catch { throw new Error('Invalid row selector.'); }
@@ -408,20 +458,20 @@
         }
         if (!element) { item[name] = null; continue; }
         const raw = field.attribute ? element.getAttribute(field.attribute) : element.textContent;
-        const text = cleanText(raw);
+        const text = clean(raw);
         if (field.type === 'number') {
-          const normalized = text.replace(/[^0-9.eE+-]/g, '');
-          const number = normalized === '' ? NaN : Number(normalized);
+          // The first number in the text, so that "Rs. 1,234" and "128 reviews" work.
+          const number = Number(/(?<![\w.])[-+]?\.\d+|(?:(?<![\w.])[-+])?(?:\d{1,3}(?: \d{3})+(?!\d)|\d[\d,]*)(?:\.\d+)?(?:[eE][-+]?\d+)?/.exec(text)?.[0].replace(/[, ]/g, '') ?? NaN);
           item[name] = Number.isFinite(number) ? number : null;
         } else item[name] = text.slice(0, 300);
       }
-      if (spec.include_text) item._text = cleanText(row.innerText).slice(0, 500);
+      if (spec.include_text) item._text = clean(row.innerText).slice(0, 500);
       out.push(item);
     }
     let has_next = false;
     if (spec.paginate) {
       let next = null;
-      try { next = document.querySelector(spec.paginate.next); } catch { throw new Error('Invalid next-page selector.'); }
+      try { [next] = queryDeep(document,spec.paginate.next); } catch { throw new Error('Invalid next-page selector.'); }
       const disabled = !next || next.hasAttribute('disabled') || next.getAttribute('aria-disabled') === 'true' || next.classList.contains('disabled');
       has_next = !disabled && (next.tagName !== 'A' || Boolean(next.getAttribute('href')));
     }
@@ -441,6 +491,7 @@
   },true);
   browser.runtime.onMessage.addListener(async function handle(message) {
     if (message.type === 'ping') { if(refScope===null && Number.isSafeInteger(message.ref_scope) && message.ref_scope>0)refScope=message.ref_scope; enabled = true; mark(); return {value:true}; }
+    if (message.type === 'alive') return enabled;
     if (message.type === 'revoke') { enabled = false; lease++;snapshotCache=null;diffBaselines.clear();recording={active:false,events:[],dropped:0};clearPreparedInput(); for(const request of pendingRequests)request.abort();pendingRequests.clear();for (const finish of pendingWaits) finish('Sharing stopped.'); finishHandoff('Sharing stopped during human handoff.'); current.clear(); unmark(); return {value:true}; }
     if (message.type === 'handoff') {
       if (!enabled || handoff) return {error:'Sharing stopped or a handoff is already pending.'};
@@ -471,7 +522,11 @@
         if(prepared.el && (!prepared.el.isConnected || prepared.el.getAttribute('data-callisto-target')!==args.nonce))throw new Error('Trusted input target changed.');
         if(prepared.el && !args.finish){
           await actionable(reference(prepared.el),prepared.action==='fill'?'fill':'click',deadline);
-          if(prepared.dropTarget)await actionable(reference(prepared.dropTarget),'click',deadline);
+          if(prepared.dropTarget){
+            // Scrolling to the drop target can move the source away.
+            await actionable(reference(prepared.dropTarget),'click',deadline);
+            if(!hitTest(prepared.el).received)throw new Error('Drag source and target must be visible together.');
+          }
           prepared.coordinates=prepared.pointInTop();
           if(prepared.dropTarget){const point=prepared.pointInTop(prepared.dropTarget);prepared.coordinates.target_x=point.x;prepared.coordinates.target_y=point.y;}
         }
@@ -517,9 +572,11 @@
           }finally{clearTimeout(timer);pendingRequests.delete(controller);}
         }
         if (args.action === 'wait_for') return {value:await waitFor(args,deadline)};
+        if (args.action === 'read') return {value:readPassage(args)};
         if (args.action === 'press') {
           if(typeof args.key!=='string' || args.key.length>40)throw new Error('Invalid key.');
-          const parts=args.key.split('+'),key=parts.pop();
+          // The plus key itself follows the separator, as in Control++.
+          const [,held,key]=/^(?:(.*)\+)?(\+|[^+]+)$/s.exec(args.key)||[],parts=held===undefined?[]:held.split('+');
           const modifiers={Control:'ctrlKey',Alt:'altKey',Shift:'shiftKey',Meta:'metaKey'};
           if(!key || parts.some(part=>!modifiers[part]))throw new Error('Unsupported key chord.');
           let focused=document.activeElement;
@@ -549,7 +606,7 @@
         if (args.action === 'click_next') {
           if (typeof args.selector !== 'string' || !args.selector || args.selector.length > 500) throw new Error('A next-page selector is required.');
           let next;
-          try { next = document.querySelector(args.selector); } catch { throw new Error('Invalid next-page selector.'); }
+          try { [next] = queryDeep(document,args.selector); } catch { throw new Error('Invalid next-page selector.'); }
           if (!next) throw new Error('No next-page control matched the selector.');
           if (next.hasAttribute('disabled') || next.getAttribute('aria-disabled') === 'true' || next.classList.contains('disabled')) throw new Error('The next-page control is disabled.');
           const target = await actionable(reference(next), 'click',deadline);

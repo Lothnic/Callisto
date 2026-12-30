@@ -15,7 +15,6 @@ if not rows:
 engines = ('zen', 'browse')
 labels = {'zen': 'Callisto / Zen', 'browse': 'browse / Chromium'}
 colours = {'zen': '#2563eb', 'browse': '#c56b08'}
-task_names = {task['id']: task['name'] for task in data['tasks']}
 plt.rcParams.update({'font.family': 'DejaVu Sans', 'font.size': 10, 'axes.spines.top': False,
                      'axes.spines.right': False, 'axes.spines.left': False, 'axes.edgecolor': '#b9c1cb',
                      'text.color': '#15202b', 'axes.labelcolor': '#334155', 'xtick.color': '#475569',
@@ -45,7 +44,7 @@ for index, task in enumerate(data['tasks']):
             y = index + offset + (repeat - (len(trials)-1)/2)*.055
             ax.scatter(row['task_elapsed_ms']/1000, y, c=colours[engine], s=42,
                        marker=('s' if row.get('phase', 0)>0 else 'o') if row['success'] is True else 'x', zorder=3)
-ax.set_yticks(range(len(data['tasks'])), [task_names[task['id']] for task in data['tasks']]); ax.invert_yaxis()
+ax.set_yticks(range(len(data['tasks'])), [task['name'] for task in data['tasks']]); ax.invert_yaxis()
 ax.set_xlim(left=0)
 ax.set_xlabel('End-to-end task time (seconds), including retries and verification')
 ax.set_title('Each attempt · circles/squares passed, crosses did not pass', loc='left', fontsize=11, pad=14)

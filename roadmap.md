@@ -6,54 +6,23 @@ develop and measure it. This is a working plan, not a claim of Playwright or
 browse parity. The [original phased roadmap](docs/history/roadmap-2026.md) is
 preserved for historical context.
 
-## Current focus — 16 November 2026
+## Current focus — 29 December 2026
+
+The main priority is Zen, and Firefox, used reliably from any agent host. Chromium
+Mini, the Python harness, the site and the benchmarks come after that and stay.
+
+## Earlier focus — 16 November 2026
 
 The current work prioritizes concurrent human/agent use in Zen, alongside input,
 useful observations, recovery and network inspection. The next milestone now includes a Linux alpha, persistent-profile
-recovery and a matched agent pilot. [AMO publishes extension 0.2.0](docs/published-extension.md).
+recovery and a matched agent pilot. [AMO publishes the extension](docs/published-extension.md).
 The source installer defaults to the Firefox/Zen bridge and can register an
 MCP host. Broader store-upgrade and platform validation remain release gates.
 
-- Source 0.3.0 adds opt-in [Full browser control](docs/full-browser-control.md),
-  including automatic attachment and activation, hidden tabs, blank tabs and
-  explicit transfer from another agent session. Disposable Firefox integration
-  and UI/revocation tests pass. AMO publication of this update remains open.
-
-- The first [background agent-window slice](docs/background-work.md) is in source.
-  User preparation may focus it once; execution starts after returning to another
-  window. Pause/View/Take back retain explicit control. A one-minute headful Zen
-  X11 check passed concurrent typing and media; inactive tabs, minimized windows,
-  Wayland and persistent workers remain separate gates. The
-  [Zen-first plan](docs/background-agent-work-plan.md) also covers Chromium.
-- Extension-owned trusted BiDi input now shares the observation/network/evidence
-  lease. Disposable Firefox and headful Zen integration covers native typing,
-  controls, runs, frames, explicit reacquisition and tab isolation.
-- Native disconnect, ambiguous context, lease change and cancellation tests reject
-  uncertain writes without replay or synthetic fallback. Relay restart retains
-  pairing while requiring explicit sharing and native enablement again.
-- Snapshots provide stable captured continuation, revisions, generic text, scoped
-  observations and compact diffs. Capture bounds and live changes are explicit.
-- API inspection compares captures, suggests pagination fields, emits draft
-  OpenAPI and supports explicit same-origin GET/HEAD replay with the page session.
-- Failed actions retain checkpoints; interrupted actions record unknown outcomes
-  and missing evidence. Export supports explicit task field/screenshot coverage
-  contracts alongside native Verified parser validation.
-- Persistent test profiles now pass cancellation, relay crash, extension update,
-  browser restart and tab-loss scenarios in Firefox and Zen, plus a forced Zen
-  browser crash. The surviving proxy preserves trusted-input intent after relay
-  replacement. These are dedicated profiles, not production-profile certification.
-- The popup/options UI separates connection, sharing, optional grants and recovery.
-  Observation reports measure actual response bytes and retain task-content checks;
-  token and invoice claims are kept separate.
-- The matched pilot runs a signed-in Codex host over native Callisto/browse MCP
-  tools, with host token usage, visible events and task-state checks. Callisto
-  takes its model from the host; the earlier credit-blocked Hy3 API experiment is
-  optional. Tab activation is an explicit fixture precondition. Broader real-site
-  and repeated-trial validation remain open; no subscription dollar cost is inferred.
-  See [host-agent evaluation](docs/host-agent-evaluation.md).
-- Linux x64 alpha packaging includes a temporary unsigned extension, explicit
-  prerelease installation and read-only diagnostics. Test reports and platform
-  constraints are documented in the [alpha guide](docs/alpha-guide.md).
+Finished work is in the [README](README.md) and [changelog](CHANGELOG.md).
+Inactive tabs and persistent workers are still
+[planned](docs/background-agent-work-plan.md). Minimized windows, Wayland and
+broader real-site and repeated trials also remain open.
 
 See [advanced runtime usage](docs/zen-advanced-runtime.md) and
 [benchmark artifact contracts](research/2026-11-14-benchmark-trace-requirements.md).
@@ -105,7 +74,7 @@ notices; do not redistribute its outputs as if they were MIT-only.
 
 ## Path to 1.0
 
-Callisto remains experimental. The 0.2.0 alpha packages the current runtime for
+Callisto remains experimental. The 0.3.1 alpha packages the current runtime for
 Linux x64 testers; its extension is unsigned and temporary. The isolated
 Chromium MCP runtime works, and the Rust Firefox/Zen existing-tab bridge and
 separate BiDi runtime are implemented experiments. The bridge has pairing,
@@ -133,8 +102,8 @@ not establish support for the others.
   installs and removal on each combination. The Firefox relay currently needs a
   Unix host; Windows needs implementation and testing before it can be listed.
 - Publish versioned runtime packages and checksums; validate installation,
-  upgrades and rollback against actual releases. Sign and distribute the
-  Firefox extension, then test pairing, extension updates and browser restarts.
+  upgrades and rollback against actual releases. Test pairing, extension
+  updates and browser restarts with the published Firefox extension.
 - Exercise cancellation, tab ownership, take-back, reconnect, browser crashes,
   frame handling and cleanup in both automated fixtures and real profiles.
   Make partial actions and unsupported capabilities explicit to hosts.

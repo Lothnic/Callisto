@@ -6,10 +6,13 @@
 - Select native tools automatically for OpenCode and preserve host-specific initialization instructions; keep explicit profile overrides.
 - Add focused snapshots, independent scoped diffs, shorter document-safe refs, option labels, bounded waits and compact action feedback.
 - Add lease-bound console/dialog controls, viewport sizing, richer screenshots and pixel comparisons, drag, page-provided WebMCP, trusted human recordings/demonstrations, and verified named tab handles.
-- Add local Firefox/Zen correctness coverage. Comparative benchmark work remains pending approval.
-
-
-## Unreleased
+- Add local Firefox/Zen correctness coverage.
+- Work with the add-on published as 0.3.1: accept its step names, and refuse what it cannot do before the first step runs.
+- Replace an older idle relay after an update, and tell the agent when another host keeps an older one running.
+- Wait for a paired add-on after the relay starts, and repeat a command that arrives while it is still pairing.
+- Keep runs, batches and handoffs under 60 seconds by default, the point where several hosts end a tool call.
+- Register OpenCode with `setup`, print a configuration for any other MCP host, and replace an earlier Claude Code entry.
+- In Zen, share the right tab of a new window and stop waiting 30 seconds for a viewport reset that Zen never confirms.
 
 ### Firefox and Zen runtime
 
@@ -30,8 +33,8 @@
   diffs with explicit changed-order and capture-limit metadata.
 - Retain failed-action checkpoints and interrupted outcomes; inspect incomplete
   captures and enforce explicit benchmark field/screenshot requirements.
-- Validate disposable Firefox and Zen workflows and real HAR parsing. Extension
-  distribution remains unsigned; a signed-in host now drives the local matched pilot.
+- Validate disposable Firefox and Zen workflows and real HAR parsing. A
+  signed-in host now drives the local matched pilot.
 
 ### Host-agent evaluation
 

@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 TaskStatus = Literal["pass", "fail", "error", "skipped"]
-ScorerName = Literal["exact", "contains", "regex", "llm_judge", "human", "benchmark_native"]
 
 
 @dataclass(frozen=True)

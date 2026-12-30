@@ -1,8 +1,8 @@
 """autofill.py — intercept signin markers, fill from keychain, purge history.
 
-Marker matching uses a CLOSED ALLOWLIST of function names — not regex, not
-startswith. The model will hallucinate variations; anything not in the
-allowlist is a hallucination → log + return error → model reconsiders.
+Marker matching uses a CLOSED ALLOWLIST of function names. The model will
+hallucinate variations; anything not in the allowlist is a hallucination →
+log + return error → model reconsiders.
 
 Fail-loud on sidecar failure: if the sidecar is dead when autofill is
 needed, raise AutofillUnavailableError. Do NOT fall back to bash typing
@@ -20,10 +20,6 @@ from ..audit import AuditLog
 from ..sidecar_client import SidecarClient, SidecarDead
 
 log = logging.getLogger(__name__)
-
-# -----------------------------------------------------------------------
-# Closed allowlist — exact function names only
-# -----------------------------------------------------------------------
 
 SIGNIN_MARKERS: frozenset[str] = frozenset({
     "__callisto_signin",
@@ -46,23 +42,13 @@ class CredentialNotFoundError(Exception):
     """The requested credential ID is not in the keychain."""
 
 
-# -----------------------------------------------------------------------
-# Public API
-# -----------------------------------------------------------------------
-
 def is_signin_call(code: str) -> bool:
     """
     Check if `code` is a signin marker call.
 
-    Uses a closed allowlist — NOT regex, NOT startswith.
     Only exact function names from SIGNIN_MARKERS are accepted.
     """
-    stripped = code.strip()
-    for marker in SIGNIN_MARKERS:
-        # Exact function name followed by opening paren
-        if stripped.startswith(marker + "("):
-            return True
-    return False
+    return code.strip().startswith(tuple(m + "(" for m in SIGNIN_MARKERS))
 
 
 def parse_signin_call(code: str) -> tuple[str, str] | None:
@@ -107,7 +93,6 @@ async def do_autofill(
 
     credential_id, ref = parsed
 
-    # Fetch from keychain
     secret = keychain.get(credential_id)
     if secret is None:
         raise CredentialNotFoundError(
@@ -119,7 +104,7 @@ async def do_autofill(
     selector = f'[callisto-ref="{ref}"]'
     fill_code = f"await page.locator({json.dumps(selector)}).fill({json.dumps(secret)})"
     try:
-        result = await client.call("eval", {"code": fill_code})
+        await client.call("eval", {"code": fill_code})
     except SidecarDead:
         raise AutofillUnavailableError(
             "Sidecar offline; cannot autofill securely. "

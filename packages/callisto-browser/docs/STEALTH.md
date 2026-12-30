@@ -25,7 +25,7 @@ The agent **attaches via CDP**. We do not look like Selenium.
 
 ### L2 — Callisto Chromium patches (this package)
 
-Priority list in RFC 0006 and `features.yaml`:
+Priority list in RFC 0006 and `chromium_patches/README.md`:
 
 1. Branding consistency (no mixed BrowserOS/Callisto strings).
 2. Agent viewport lock 1440×900 for agent targets.

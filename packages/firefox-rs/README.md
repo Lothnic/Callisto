@@ -26,17 +26,7 @@ that is already running, using its current profile, tabs and logged-in sessions.
 It does not start, close or restart the browser. You choose the existing tab to
 share using a Firefox WebExtension; the agent can access that tab while it is
 active. The bridge exposes page actions, navigation and optional browser-wide controls,
-plus pairing, release and connection status. This path is a prototype. A disposable Firefox
-smoke test covers the bridge. The same disposable suite now runs in headful Zen
-Flatpak, including extension-owned trusted input, scoped API replay, cancellation
-evidence and relay recovery. See the advanced runtime guide for its test setup. A manual Zen Flatpak test confirmed pairing,
-sharing a regular existing tab from the page context menu, snapshot and
-release. A subsequent manual Zen test clicked Reddit’s Share control and
-verified the resulting menu. A supervised Zen research task later verified
-search input, search submission, reading GitHub through the existing login,
-scrolling and restoring the original page, with recovery required. See
-`research/2026-11-12-zen-live-workflow.md` in the repository. Broader workflows
-and production installation/restart behavior still need validation.
+plus pairing, release and connection status. This path is a prototype.
 
 Build it from this directory:
 
@@ -75,7 +65,7 @@ See [published add-on details](../../docs/published-extension.md) and
 
 ### Agent interface
 
-The default auto profile exposes named tools to OpenCode and one `callisto`
+In a checkout build, the default auto profile exposes named tools to OpenCode and one `callisto`
 tool to other clients: choose `op` and pass its fields in `args`. Use `op: "help"` to discover operations or request one contract.
 [Compact interface and examples](../../docs/compact-tools.md) cover setup,
 batching and compatibility. Set `CALLISTO_TOOL_PROFILE=full` to advertise the
@@ -86,10 +76,10 @@ consistent action contracts and new browser facilities.
 
 ### Tools at a glance
 
-Shared with the Chromium backend (same names, matching semantics):
+Main tools:
 
 - `callisto_extract` — typed rows from a CSS row selector plus field map; optional next-page pagination merges pages.
-- `callisto_run` — up to 40 dependent steps: `navigate`, `click_ref`, `click_role`, `fill_ref`, `fill_role`, `press`, `scroll`, `wait`, `wait_for`, `extract`; 60-second budget.
+- `callisto_run` runs up to 40 dependent steps in a 50-second budget. Use a scoped `wait_for` to verify a write and `read` to return its confirmation.
 - `callisto_batch`, `callisto_submit`, `callisto_page` — smaller dependent-action helpers.
 - `callisto_snapshot`, `callisto_find`, `callisto_scroll`, `callisto_screenshot`, `callisto_press`, `callisto_close`.
 - `callisto_browser` — tabs, windows, containers, cookies, bookmarks, history, downloads, screenshots.
@@ -105,13 +95,6 @@ Shared with the Chromium backend (same names, matching semantics):
 feature returns false for that feature. Reload the extension after upgrading
 and check the flags before relying on newer actions.
 
-Extension 0.3.0 is published; broader store-upgrade validation remains a
-release gate.
-Version 0.3.0 adds [Full browser control](../../docs/full-browser-control.md).
-Enable it in the popup for automatic attachment, tab activation across windows,
-hidden-tab management and blank-tab creation/navigation. It requires an updated
-runtime; restart the MCP connection to load `tab_activate`, `tab_navigate` and
-`windows_list`. These features are available in the AMO 0.3.0 build.
 The agent can call `callisto_status` to check whether the bridge is connected,
 sharing and on the active tab without reading the page.
 
@@ -136,7 +119,7 @@ relay. Pair the browser once using `callisto_pair`; the extension remembers the
 credential and reconnects automatically. Later Codex and Claude MCP sessions
 reuse that relay, without pasting another code. A browser or relay reconnect
 clears tab sharing; with browser access already granted, the agent can select
-an existing tab again. **Stop sharing** releases only the current tab and keeps
+an existing tab again. **Stop sharing** releases every shared tab and keeps
 the browser paired. **Forget browser pairing** removes the credential from
 this extension and disconnects it.
 
@@ -146,7 +129,13 @@ and Unix socket. `CALLISTO_FIREFOX_STATE_DIR` overrides the directory for tests.
 The relay holds a file lock to prevent duplicate startup and keeps its endpoint
 and credential stable across restarts. `callisto-firefox-tab-mcp --stop-relay`
 stops it; a connected MCP proxy automatically starts a replacement. Close MCP
-clients first if you want it to remain stopped. `--relay` runs it in the
+clients first if you want it to remain stopped. One relay serves every host, so
+after an update the first new connection replaces an older relay that nobody
+else uses. If other hosts still use it, the old relay stays and the agent is told
+to close them or run `--stop-relay`. Relays built before this check existed
+always need one `--stop-relay`. After a relay start, the first call waits up to
+32 seconds for an already paired add-on. After a long break it can need about a
+minute; until then `callisto_status` reports `reconnecting: true`. `--relay` runs it in the
 foreground for diagnostics. This implementation currently supports Unix hosts.
 The stdio proxy survives a relay restart, reports interrupted requests without
 replaying them, and reconnects with the same pairing credential.
@@ -193,35 +182,55 @@ ref using `requestSubmit`, keeping browser validation and submit handlers. It
 provides a form path when a search icon is missing from the snapshot; it does
 not emulate a trusted Enter key.
 
-`callisto_batch` executes up to ten `navigate`, `fill_ref`, `click_ref`,
-`submit_ref`, `fill_role`, `click_role`, `submit_role` or `scroll` actions in
-order and returns one final snapshot. Role locators match an exact role/name,
+`callisto_batch` executes up to ten of the steps that `callisto_run` accepts, in
+order, and returns one final snapshot. Role locators match an exact role/name,
 wait up to two seconds for a missing control and reject multiple matches.
-Earlier actions are not rolled back. The batch has a ten-second deadline and
+Earlier actions are not rolled back. The batch has a 50-second budget and
 stops if control is revoked or moved to another tab. This reduces host-agent
 round trips; it does not remove the existing input stability checks.
 
 `callisto_extract` reads structured rows with a CSS row selector and a field
 map, optionally following a next-page control and merging pages. It returns
 typed rows rather than a snapshot, so counting and aggregation need one call.
-`callisto_run` executes up to 40 dependent steps in order: `navigate`,
-`click_ref`, `click_role`, `fill_ref`, `fill_role`, `submit_ref`, `submit_role`,
-`select_ref`, `select_role`, `check_ref`, `check_role`, `hover_ref`, `hover_role`,
-`press`, `scroll`, `wait`, `wait_for` and `extract`. Select uses `value`; check
+`callisto_run` executes up to 40 dependent steps in order: `navigate`, `click`,
+`fill`, `submit`, `select`, `check`, `hover`, `press`, `scroll`, `wait`,
+`wait_for`, `read` and `extract`. A target is a `ref`, or a `role` and `name`.
+The older names such as `fill_ref` and `click_role` are still accepted. Select uses `value`; check
 uses `checked`. Use submit for form submission: synthetic Enter does not invoke
-the browser's native form default. It returns the last extraction and, on request, a
-final snapshot. In trusted mode, native input and extraction pagination retain the same lease.
+the browser's native form default. A run returns the last successful wait as
+`verification`, the last `passage` or `extraction` when requested, and a
+final snapshot if `snapshot:true`. In trusted mode, browser operations retain the same lease.
 Both tools use the same declarative interface as the Chromium
 backend and do not evaluate arbitrary page JavaScript. Steps stop at the first
-failure within a 60-second budget, and earlier steps are not rolled back.
+failure within a 50-second budget, and earlier steps are not rolled back.
 
-`wait_for` accepts either `text` (up to 500 characters) or a CSS `selector` with
-`state: "visible" | "hidden" | "attached" | "detached"` (default `visible`).
+`wait_for` accepts `text` (up to 500 characters), a CSS `selector` with
+`state: "visible" | "hidden" | "attached" | "detached"` (default `visible`),
+or both `selector` and `text` to require matching text inside a visible element.
 `timeout_ms` is 100–20,000, default 5,000. Waiting runs in the selected document,
 responds to DOM mutations and checks at most every 50 ms for CSS-only changes.
 A navigation-interrupted wait can resume in the new document within the original
 deadline. Interrupted input is never replayed. Revoking sharing cancels pending
 waits immediately.
+
+`callisto_read` returns a contiguous slice of rendered text with its URL and
+title. Give it a CSS `selector` that identifies one visible element, a
+case-insensitive literal `query` to find a phrase, or both. With neither, it reads
+from the top of the page. Copy `text` directly for exact quotations.
+`max_chars` is 256–4,000 (default 800). Truncation flags identify clipped edges,
+and `found:false` indicates a missing phrase. A passage read leaves snapshot refs
+unchanged.
+
+For a known confirmation, a single run can submit the form, wait for its
+visible success message, and return that message with the source URL.
+
+```json
+{"steps":[
+  {"action":"submit","role":"textbox","name":"Preference"},
+  {"action":"wait_for","selector":"#confirmation","text":"Preferences saved: digest"},
+  {"action":"read","selector":"#confirmation"}
+]}
+```
 
 Input samples geometry across two animation frames and waits up to two seconds
 for moving targets and temporary overlays to settle, bounded by the enclosing
@@ -251,11 +260,7 @@ For example, a search and result read can use one tool call:
 ]}
 ```
 
-Reload the extension and rebuild the MCP binary to expose the additional run
-actions. Close MCP clients, stop the old persistent relay with
-`packages/firefox-rs/target/release/callisto-firefox-tab-mcp --stop-relay` from
-the repository root, then restart the MCP connections so the host refreshes
-tool schemas. The deterministic action benchmark is
+The deterministic action benchmark is
 `node eval/agent-comparison/zen-actionability.mjs` from the repository root;
 `ZEN_BASELINE_REF` pins the baseline revision. It measures injected DOM code in
 disposable Chromium, not Zen or model cost.
@@ -279,8 +284,6 @@ rather than closing its tabs individually.
 an isolated workspace, and may contain those mirrored pins. Callisto does not
 remove or move the pins. The initial new tab can appear as `about:blank` while
 its URL loads; attachment retries that transition for up to eight seconds.
-The fixes for these live Zen observations have automated regression coverage,
-but the final window-attachment fix still needs a repeat live Zen test.
 
 ## Browser-wide access
 
@@ -334,7 +337,8 @@ editing, shortcuts, Tab navigation and form submission are not emulated. Use
 fill or submit for those actions. Enable `callisto_input` for browser-mediated key defaults and trusted input.
 
 `callisto_handoff` shows a top-page banner and waits for the user's trusted click
-on Continue with agent, with a configurable 1–120 second timeout. Input is
+on Continue with agent, with a configurable 1–120 second timeout. The default is
+50 seconds, because several hosts end a tool call after 60. Input is
 blocked in that document while the banner is pending. Confirmation is not proof
 that the requested step succeeded; inspect afterward. Navigation can interrupt
 the handoff. Stop sharing removes the banner and rejects the wait. The banner
@@ -359,18 +363,10 @@ may be visible.
 `callisto_status` reports browser permission state and known capability gaps.
 
 Firefox's normal WebExtension API does not implement Chromium's debugger API.
-Achieving trusted input and full Playwright-style execution requires a separate
-privileged/remote debugging transport. Ordinary extensions alone cannot supply
-that capability in a normally started Firefox process. The separate BiDi
-experiment does not remove this limitation for a browser started without a
-remote-debugging endpoint.
 
 Zen workspaces and Firefox containers are distinct: containers separate site
 cookies and logins. The bridge leaves the existing tab in its existing container
 and workspace. Moving it to a new container could lose the logged-in session.
-A controlled tab has a `[Callisto]` title prefix, including in Zen's tab sidebar.
-The original title is restored when sharing stops; site title changes are
-preserved. This marker does not isolate cookies.
 
 For new isolated agent tabs/windows, choose **Enable agent containers** and
 enable container creation. The contextual-identities API permission is declared
@@ -421,8 +417,8 @@ pairing, snapshot, fill, checkbox/select input, text search, screenshots, cookie
 browser-data reads, tab creation/selection/closing, multi-client ownership,
 file upload, frame input, handoff, navigation and release. That broader permission is used
 only in the test copy. The test does not verify the optional permission prompt,
-`activeTab`, the popup, real profiles or Zen.
-The automated test does not validate the normal `activeTab` permission flow.
+`activeTab`, the popup or real profiles. Set `CALLISTO_TEST_BROWSER=zen` to run it in
+Zen; see the [advanced runtime guide](../../docs/zen-advanced-runtime.md).
 
 The Firefox smoke test also verifies that a fresh MCP process reuses the live
 paired browser and that restarting the relay preserves pairing and triggers

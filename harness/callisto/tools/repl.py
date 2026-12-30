@@ -15,48 +15,27 @@ def _format_signal(signal: dict[str, Any]) -> str:
     target_id = signal.get("targetId")
     tid = f" targetId={target_id}" if target_id else ""
 
-    if typ == "popup":
-        detail = f"popup opened at {url}{tid}" if url else f"popup opened{tid}"
-    elif typ == "dialog":
+    if typ == "dialog":
         detail = f"dialog opened: {message}"
-    elif typ == "download":
-        if filename and url:
-            detail = f"download started: {filename} from {url}"
-        elif filename:
-            detail = f"download started: {filename}"
-        else:
-            detail = f"download started at {url}" if url else "download started"
-    elif typ == "tab":
-        if url:
-            detail = f"{message} at {url}{tid}"
-        else:
-            detail = f"{message}{tid}" if tid else str(message)
+    elif typ == "download" and filename:
+        detail = f"download started: {filename}" + (f" from {url}" if url else "")
     else:
-        detail = f"{message} at {url}" if url else str(message)
+        detail = message + (f" at {url}" if url else "") + tid
 
     return f"[Agent signal: {detail}]"
 
 
 def _inject_agent_signals(result: dict[str, Any]) -> dict[str, Any]:
     signals = result.get("_signals")
-    if not isinstance(signals, list) or not signals:
+    if not signals:
         return result
 
-    lines = [
-        _format_signal(signal)
-        for signal in signals
-        if isinstance(signal, dict)
-    ]
-    if not lines:
-        return result
-
-    prefix = "\n".join(lines)
+    prefix = "\n".join(_format_signal(signal) for signal in signals)
     value = result.get("value")
     if isinstance(value, str):
         result["value"] = f"{prefix}\n{value}" if value else prefix
     else:
-        note = result.get("_note")
-        result["_note"] = f"{prefix}\n{note}" if isinstance(note, str) and note else prefix
+        result["_note"] = prefix
     return result
 
 

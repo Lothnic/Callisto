@@ -9,10 +9,9 @@ export const accountTasks=[
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function createAccountFixture(){
  const cases=new Map();
- const createCase=(task,engine,round)=>{
-  if(!accountTasks.some(t=>t.id===task))throw Error('Unknown account task');
+ const createCase=task=>{
   const key=randomBytes(12).toString('hex'),auth=randomBytes(24).toString('hex');
-  const row={key,auth,task,engine,round,writes:[],requests:[],preferences:{name:'Asha Mitra',digest:'daily',security:false},returns:[],claim:null,receiptCode:'VX-38-Q7'};cases.set(key,row);return row;
+  const row={key,auth,task,writes:[],requests:[],preferences:{name:'Asha Mitra',digest:'daily',security:false},returns:[],claim:null,receiptCode:'VX-38-Q7'};cases.set(key,row);return row;
  };
  const server=createServer(async(req,res)=>{
   if(req.url==='/bootstrap'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Owned account fixtures</title><h1>Ready</h1>');return;}
@@ -23,7 +22,7 @@ export function createAccountFixture(){
    res.setHeader('Set-Cookie',`account_session=${row.auth}; HttpOnly; SameSite=Lax; Path=${base}`);res.writeHead(302,{Location:base+(row.task==='preferences'?'settings':row.task==='return'?'orders':'portal')});res.end();return;
   }
   const authenticated=String(req.headers.cookie||'').split(';').some(x=>x.trim()==='account_session='+row.auth);
-  row.requests.push({method:req.method,path,authenticated});
+  row.requests.push({authenticated});
   if(!authenticated){res.writeHead(401);res.end('Signed out');return;}
   if(req.method==='POST'){
    let body='';for await(const chunk of req){body+=chunk;if(body.length>10000){res.writeHead(413);res.end();return;}}
@@ -49,7 +48,7 @@ export function createAccountFixture(){
   else{res.writeHead(404);res.end('Unknown local page');return;}
   res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end('<!doctype html><title>Owned account workflow</title>'+nav+'<main>'+body+'</main>');
  });
- return {server,createCase,cases};
+ return {server,createCase};
 }
 export function evaluateAccount(row,{receiptTabOpen=false}={}){
  const authenticated=row.requests.length>0&&row.requests.every(r=>r.authenticated);

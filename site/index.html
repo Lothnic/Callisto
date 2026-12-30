@@ -24,7 +24,6 @@
 </head>
 <body>
 
-<!-- Film grain filter -->
 <svg width="0" height="0" aria-hidden="true" style="display:none">
   <filter id="grainy" x="0" y="0" width="100%" height="100%">
     <feTurbulence type="fractalNoise" baseFrequency="0.4" numOctaves="4" stitchTiles="stitch" seed="0">
@@ -38,9 +37,8 @@
 <div class="noise" aria-hidden="true"></div>
 <div class="rgb-fringe" aria-hidden="true"></div>
 
-<!-- ═══════════ HERO ═══════════ -->
 <section class="hero" id="top">
-  <header class="site-header" data-variant="hero">
+  <header class="site-header">
     <nav class="site-nav" aria-label="Main navigation">
       <a href="#top" class="site-logo" aria-label="Callisto — home">
         <svg class="logo-mark" viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -60,7 +58,6 @@
     </nav>
   </header>
 
-  <!-- Oversized orbit watermark -->
   <svg class="hero-watermark" viewBox="0 0 520 520" fill="none" aria-hidden="true">
     <circle cx="260" cy="260" r="150" stroke="currentColor" stroke-width="2"/>
     <ellipse cx="260" cy="260" rx="235" ry="82" stroke="currentColor" stroke-width="1.6" transform="rotate(-24 260 260)"/>
@@ -71,7 +68,7 @@
   </svg>
 
   <div class="hero-content">
-    <div class="hero-eyebrow"><span class="blink-dot"></span> latest version v0.3.1 · Mozilla approval pending</div>
+    <div class="hero-eyebrow"><span class="blink-dot"></span> latest version v0.3.1</div>
     <h1>A Browser Runtime<br>For Your Agent</h1>
     <p class="hero-sub">
       Give your existing agent a way to navigate, read, and act on the web.
@@ -118,7 +115,7 @@
   <section class="runtime-status" aria-label="Runtime status">
     <div class="container runtime-status-inner">
       <div class="runtime-status-label"><span class="status-pulse"></span> THE RUNTIME / TODAY</div>
-      <div><strong>Isolated by default</strong><span>A fresh Chromium session for each MCP process.</span></div>
+      <div><strong>Isolated Chromium</strong><span>A fresh session for each MCP process.</span></div>
       <div><strong>Existing Zen tabs</strong><span>Share existing Firefox/Zen tabs, with optional trusted input.</span></div>
       <a href="https://github.com/Lothnic/callisto#status-and-evidence">Read the project status <span aria-hidden="true">↗</span></a>
     </div>
@@ -126,12 +123,11 @@
 
   <div class="section-pad"><div class="section-divider"></div></div>
 
-  <!-- ═══════════ PROBLEM ═══════════ -->
-  <section class="signal-section problem-section" aria-labelledby="problem-title">
+  <section aria-labelledby="problem-title">
     <div class="container problem-container">
       <div class="problem-outer">
         <div class="problem-top">
-          <div class="badge problem-badge">
+          <div class="badge">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M11 11h2v2h-2zM15 7h2v2h-2zM7 7h2v2H7zM7 15h2v2H7zM15 15h2v2h-2zM5 17h2v2H5zM5 5h2v2H5zM9 13h2v2H9zM13 13h2v2h-2zM13 9h2v2h-2zM9 9h2v2H9zM17 5h2v2h-2zM17 17h2v2h-2z" fill="var(--primary)"/>
             </svg>
@@ -143,7 +139,6 @@
         <div class="problem-divider"></div>
 
         <div class="problem-grid">
-          <!-- Left: loop schematic -->
           <div class="problem-checkpoint-col">
             <figure class="loop-figure" aria-labelledby="loop-title loop-desc">
               <svg viewBox="0 0 480 500" fill="none" role="img">
@@ -158,42 +153,37 @@
 
                 <!-- Signals trace the decision and retry path; the static diagram
                      remains readable when reduced motion is requested. -->
-                <g class="signal-flow" aria-hidden="true">
+                <g aria-hidden="true">
                   <path class="signal-trace" d="M240 166V180L150 196 M150 244V260L216 291"/>
                   <path class="signal-trace signal-trace-alt" d="M240 166V180L330 196 M330 244V260L264 291"/>
-                  <circle class="signal-packet signal-packet-a" r="4"/>
+                  <circle class="signal-packet" r="4"/>
                   <circle class="signal-packet signal-packet-b" r="4"/>
                   <circle class="signal-packet signal-packet-c" r="4"/>
                 </g>
 
                 <text class="label" x="240" y="64" text-anchor="middle">AGENT</text>
 
-                <!-- Agent node -->
                 <g class="node" transform="translate(240 140)">
                   <rect x="-52" y="-26" width="104" height="52" rx="2"/>
                   <text class="node-label" x="0" y="5" text-anchor="middle">MODEL</text>
                 </g>
 
-                <!-- Raw DOM node -->
                 <g class="node dom-node" transform="translate(150 220)">
                   <rect x="-62" y="-24" width="124" height="48" rx="2"/>
                   <text class="node-label" x="0" y="4" text-anchor="middle">RAW DOM</text>
                 </g>
 
-                <!-- Guess node -->
                 <g class="node guess-node" transform="translate(330 220)">
                   <rect x="-62" y="-24" width="124" height="48" rx="2"/>
                   <text class="node-label" x="0" y="4" text-anchor="middle">SELECTOR</text>
                 </g>
 
-                <!-- Failing action -->
                 <g class="fail-mark" transform="translate(240 300)">
                   <path d="M-16 0H16M0 -16V16" stroke="var(--tertiary)" stroke-width="1.6"/>
                   <circle r="24" stroke="var(--tertiary)" stroke-opacity=".5"/>
                 </g>
                 <text class="fail-label" x="240" y="340" text-anchor="middle">FAIL</text>
 
-                <!-- Retry loop -->
                 <path class="retry-track" d="M270 300H410V140H292"/>
                 <path class="retry-arrow" d="M301 134L292 140L301 146"/>
                 <text class="retry-label" x="424" y="220" transform="rotate(-90 424 220)">RETRY</text>
@@ -249,7 +239,6 @@
 
   <div class="section-divider"></div>
 
-  <!-- ═══════════ INTRODUCING ═══════════ -->
   <section class="intro-section" id="intro">
     <div class="container">
       <div class="intro-headline-wrap">
@@ -265,10 +254,10 @@
       <div class="walkthrough" id="walkthrough" data-step="0" data-playing="false">
         <div class="walkthrough-controls">
           <div class="step-markers" role="group" aria-label="Walkthrough steps">
-            <button type="button" data-go="0" aria-current="step"><span>01</span><span class="marker-label">Connect</span></button>
-            <button type="button" data-go="1"><span>02</span><span class="marker-label">Perceive</span></button>
-            <button type="button" data-go="2"><span>03</span><span class="marker-label">Act</span></button>
-            <button type="button" data-go="3"><span>04</span><span class="marker-label">Verify</span></button>
+            <button type="button" data-go="0" aria-current="step"><span>01</span><span>Connect</span></button>
+            <button type="button" data-go="1"><span>02</span><span>Perceive</span></button>
+            <button type="button" data-go="2"><span>03</span><span>Act</span></button>
+            <button type="button" data-go="3"><span>04</span><span>Verify</span></button>
           </div>
           <div class="transport">
             <button type="button" data-prev aria-label="Previous step">←</button>
@@ -281,7 +270,6 @@
           <figcaption><span class="demo-dot"></span> callisto / mcp <span class="demo-mode">ISOLATED · 1440 × 900</span></figcaption>
 
           <div class="demo-body">
-            <!-- Terminal -->
             <div class="terminal">
               <div class="terminal-bar">
                 <span class="file-tab">⌘ &nbsp; stdio session</span>
@@ -305,7 +293,6 @@
               </div>
             </div>
 
-            <!-- Agent chat -->
             <div class="agent-panel">
               <div class="chat-header">
                 <span class="agent-avatar">›_</span>
@@ -321,7 +308,7 @@
                 <div class="demo-scene" data-scene="0">
                   <div class="assistant-message"><span class="message-author">Agent</span><p>I'll open Hacker News and take a snapshot.</p></div>
                   <div class="tool-message">
-                    <div class="tool-heading"><span class="tool-chevron">⌄</span><span>callisto</span><span class="tool-action">navigate</span><span class="tool-state running">Running</span></div>
+                    <div class="tool-heading"><span class="tool-chevron">⌄</span><span>callisto</span><span class="tool-action">navigate</span><span class="tool-state">Running</span></div>
                     <div class="tool-body"><p>Launching isolated Chromium…</p><div class="chat-progress"><i></i></div></div>
                   </div>
                 </div>
@@ -365,31 +352,31 @@
           <div class="demo-footer"><span class="local-dot"></span> ILLUSTRATIVE SESSION <span>AGENT + CALLISTO</span></div>
         </figure>
 
-        <div class="walkthrough-copy">
-          <div class="step-copy-stack" aria-live="off">
+        <div>
+          <div class="step-copy-stack">
             <div class="step-copy" data-copy="0" aria-hidden="false">
-              <div class="step-heading">
+              <div>
                 <span class="step-kicker">THE LOOP / 01</span>
                 <h3>Connect an MCP host.</h3>
               </div>
               <p>Callisto speaks stdio MCP. OpenCode, Claude Code, Codex, or your own host launches one process. The host supplies the model; Callisto requires Node.js and a local Chromium or Chrome binary.</p>
             </div>
             <div class="step-copy" data-copy="1" aria-hidden="true">
-              <div class="step-heading">
+              <div>
                 <span class="step-kicker">THE LOOP / 02</span>
                 <h3>The page becomes a short, structured tree.</h3>
               </div>
               <p>A pruned accessibility snapshot, actionable nodes first, bounded to 12,000 characters. Refs look like <code>ax-12</code>. <code>callisto_find</code> searches the rest.</p>
             </div>
             <div class="step-copy" data-copy="2" aria-hidden="true">
-              <div class="step-heading">
+              <div>
                 <span class="step-kicker">THE LOOP / 03</span>
                 <h3>Refs, roles, and batches.</h3>
               </div>
               <p>Click a ref, fill by role, press a chord, or send up to ten actions in one call. Same-origin frames are supported; cross-origin frames fail closed.</p>
             </div>
             <div class="step-copy" data-copy="3" aria-hidden="true">
-              <div class="step-heading">
+              <div>
                 <span class="step-kicker">THE LOOP / 04</span>
                 <h3>Inspect the resulting page.</h3>
               </div>
@@ -403,7 +390,6 @@
 
   <div class="section-divider"></div>
 
-  <!-- ═══════════ EVIDENCE ═══════════ -->
   <section class="evidence-section" id="evidence" aria-labelledby="evidence-title">
     <div class="container">
       <header>
@@ -438,7 +424,7 @@
           <div class="code-sample" aria-label="Illustrative Callisto snapshot with ax refs">
             <div><code>navigation "Main"</code></div>
             <div><code> [ax-3] link "Home"</code></div>
-            <div class="flagged-line"><code> [ax-12] button "Add to Cart" {clickable}</code></div>
+            <div class="flagged-line"><code> [ax-12] button "Add to Cart" {focused}</code></div>
             <div><code> [ax-18] textbox "Search"</code></div>
             <div><code> [ax-24] heading "Featured"</code></div>
           </div>
@@ -479,7 +465,7 @@
         <p>Keep the tab, profile and login you already use. Pair the local bridge, then share one tab or enable full browser control for website tabs.</p>
         <p><a href="https://addons.mozilla.org/en-US/firefox/addon/callisto/">Get Callisto Bridge from Mozilla Add-ons ↗</a>, then install the local bridge below. Trusted input needs a deliberately debug-enabled browser.</p>
         <a class="zen-guide" href="https://github.com/Lothnic/callisto/blob/main/docs/getting-started.md">Set up Zen or Firefox <span aria-hidden="true">↗</span></a>
-        <p>The latest version is <strong>0.3.1</strong>, with Callisto’s new icons, and is awaiting Mozilla approval. Version 0.3.0 introduced <a href="https://github.com/Lothnic/Callisto/blob/main/docs/full-browser-control.md">Full browser control</a> for automatic tab selection, activation and creation. Use the store add-on with the updated local runtime.</p>
+        <p>The latest version is <strong>0.3.1</strong>, with Callisto’s new icons. Version 0.3.0 introduced <a href="https://github.com/Lothnic/Callisto/blob/main/docs/full-browser-control.md">Full browser control</a> for automatic tab selection, activation and creation. Use the store add-on with the updated local runtime.</p>
       </div>
       <div>
         <dl class="zen-features">
@@ -500,7 +486,6 @@
 
   <div class="section-divider"></div>
 
-  <!-- ═══════════ HOW IT WORKS ═══════════ -->
   <section class="how-section" id="how" aria-labelledby="how-title">
     <div class="container">
       <div class="how-intro">
@@ -516,7 +501,7 @@
 
       <div class="how-stepper" id="stepper">
         <div class="how-steps-left">
-          <button type="button" class="how-step active" data-step="0">
+          <button type="button" class="how-step active">
             <span class="how-step-progress"><span class="how-step-progress-fill"></span></span>
             <span class="how-step-header">
               <span class="how-step-num">01 / CONNECT</span>
@@ -524,7 +509,7 @@
               <span class="how-step-body"><span class="how-step-body-inner"><span class="how-step-text">Add one stdio entry to your MCP client. Callisto starts an isolated Chromium on the first browser call.</span></span></span>
             </span>
           </button>
-          <button type="button" class="how-step" data-step="1">
+          <button type="button" class="how-step">
             <span class="how-step-progress"><span class="how-step-progress-fill"></span></span>
             <span class="how-step-header">
               <span class="how-step-num">02 / PERCEIVE</span>
@@ -532,7 +517,7 @@
               <span class="how-step-body"><span class="how-step-body-inner"><span class="how-step-text">The page is pruned to roles, names, state, and values. Actionable nodes come first. Refs are stable within the snapshot.</span></span></span>
             </span>
           </button>
-          <button type="button" class="how-step" data-step="2">
+          <button type="button" class="how-step">
             <span class="how-step-progress"><span class="how-step-progress-fill"></span></span>
             <span class="how-step-header">
               <span class="how-step-num">03 / ACT</span>
@@ -540,7 +525,7 @@
               <span class="how-step-body"><span class="how-step-body-inner"><span class="how-step-text">Use <code>ax-N</code> refs or role and name. Up to ten actions run in one call. Earlier actions are not rolled back on failure.</span></span></span>
             </span>
           </button>
-          <button type="button" class="how-step" data-step="3">
+          <button type="button" class="how-step">
             <span class="how-step-progress"><span class="how-step-progress-fill"></span></span>
             <span class="how-step-header">
               <span class="how-step-num">04 / VERIFY</span>
@@ -557,25 +542,25 @@
               <path d="M210 120V170 M210 250V300 M210 380V430" stroke-dasharray="3 7"/>
             </g>
 
-            <g class="workflow-step" data-node="0">
+            <g class="workflow-step">
               <rect x="90" y="70" width="240" height="58" rx="2"/>
               <text x="210" y="94" text-anchor="middle">HOST AGENT</text>
               <text class="workflow-caption" x="210" y="112" text-anchor="middle">opencode · claude · codex</text>
             </g>
 
-            <g class="workflow-step" data-node="1">
+            <g class="workflow-step">
               <rect x="90" y="178" width="240" height="58" rx="2"/>
               <text x="210" y="202" text-anchor="middle">CALLISTO MCP</text>
-              <text class="workflow-caption" x="210" y="220" text-anchor="middle">stdio · 11 tools</text>
+              <text class="workflow-caption" x="210" y="220" text-anchor="middle">stdio</text>
             </g>
 
-            <g class="workflow-step" data-node="2">
+            <g class="workflow-step">
               <rect x="90" y="308" width="240" height="58" rx="2"/>
               <text x="210" y="332" text-anchor="middle">MINI · CDP</text>
               <text class="workflow-caption" x="210" y="350" text-anchor="middle">AX tree · refs · actions</text>
             </g>
 
-            <g class="workflow-step" data-node="3">
+            <g class="workflow-step">
               <rect x="90" y="438" width="240" height="58" rx="2"/>
               <text x="210" y="462" text-anchor="middle">CHROMIUM</text>
               <text class="workflow-caption" x="210" y="480" text-anchor="middle">isolated · 1440 × 900</text>
@@ -587,7 +572,7 @@
 
             <path class="return-track" d="M330 467H380V209H330"/>
             <path class="return-arrow" d="M339 203L330 209L339 215"/>
-            <text class="workflow-caption return-label" x="394" y="338" transform="rotate(-90 394 338)">SNAPSHOT</text>
+            <text class="workflow-caption" x="394" y="338" transform="rotate(-90 394 338)">SNAPSHOT</text>
           </svg>
         </div>
       </div>
@@ -600,7 +585,6 @@
 
   <div class="section-divider"></div>
 
-  <!-- ═══════════ SETUP ═══════════ -->
   <section class="setup-section" id="install" aria-labelledby="setup-title">
     <div class="container">
       <div class="setup-heading">
@@ -689,7 +673,6 @@
 
   <div class="section-divider"></div>
 
-  <!-- ═══════════ FAQ ═══════════ -->
   <section class="faq-section" id="faq" aria-labelledby="faq-title">
     <div class="container">
       <div class="faq-title">
@@ -744,13 +727,12 @@
             <span class="faq-question-text">What is actually shipped today?</span>
             <svg class="faq-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.5"/></svg>
           </summary>
-          <div class="faq-answer-wrap"><div class="faq-answer"><p>Source includes Chromium Mini and the Firefox/Zen bridge, structured actions, bounded snapshots, batches and evidence tooling. The Zen bridge adds optional trusted input and scoped API inspection. The latest extension version is 0.3.1, submitted for Mozilla approval. The store listing updates after approval, and the source installer builds the local bridge. Local Linux alpha packaging and persistent-profile recovery checks are available. Validating store upgrades and production profiles, Windows support, and full Playwright compatibility remain open. <a href="https://github.com/Lothnic/callisto/blob/main/roadmap.md">Read the roadmap</a>.</p></div></div>
+          <div class="faq-answer-wrap"><div class="faq-answer"><p>Source includes Chromium Mini and the Firefox/Zen bridge, structured actions, bounded snapshots, batches and evidence tooling. The Zen bridge adds optional trusted input and scoped API inspection. The latest extension version is 0.3.1, and the source installer builds the local bridge. Local Linux alpha packaging and persistent-profile recovery checks are available. Validating store upgrades and production profiles, Windows support, and full Playwright compatibility remain open. <a href="https://github.com/Lothnic/callisto/blob/main/roadmap.md">Read the roadmap</a>.</p></div></div>
         </details>
       </div>
     </div>
   </section>
 
-  <!-- ═══════════ CTA ═══════════ -->
   <section class="cta-section" id="start" aria-labelledby="cta-title">
     <canvas class="cta-wave" aria-hidden="true"></canvas>
     <div class="cta-container">
@@ -762,7 +744,7 @@
         </svg>
       </span>
       <h2 id="cta-title">Give Your Agent<br>A Browser.</h2>
-      <p>LOCAL · ISOLATED · NO API KEY</p>
+      <p>LOCAL · NO API KEY</p>
       <div class="cta-btn-wrap">
         <a href="#install" class="btn-chamfer btn-primary cta-btn">Install Callisto <span aria-hidden="true">→</span></a>
       </div>
@@ -770,7 +752,6 @@
     </div>
   </section>
 
-  <!-- ═══════════ FOOTER ═══════════ -->
   <footer>
     <div class="container">
       <div class="footer-grid">

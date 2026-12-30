@@ -68,7 +68,7 @@ try:
             time.sleep(.1)
     else:
         raise RuntimeError("BiDi endpoint did not open")
-    env = dict(os.environ, CALLISTO_MCP_BROWSER="connected", CALLISTO_BIDI_PORT=str(port), CALLISTO_TAB="0", CALLISTO_BROWSER=kind)
+    env = dict(os.environ, CALLISTO_MCP_BROWSER="connected", CALLISTO_BIDI_PORT=str(port), CALLISTO_TAB="0")
     client = subprocess.Popen([str(ROOT / "target/debug/callisto-firefox-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
 
     def tool(name, args=None):
@@ -123,6 +123,13 @@ finally:
         browser.wait(timeout=10)
     except subprocess.TimeoutExpired:
         browser.kill()
+    if kind == "zen":
+        # `flatpak run` leaves the browser behind. The random profile path is in no other process.
+        subprocess.run(["pkill", "-TERM", "-f", profile], check=False)
+        for _ in range(50):
+            if subprocess.run(["pgrep", "-f", profile], stdout=subprocess.DEVNULL).returncode:
+                break
+            time.sleep(.1)
     shutil.rmtree(profile, ignore_errors=True)
     server.shutdown()
     server.server_close()

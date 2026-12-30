@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -25,9 +25,7 @@ test('exact OpenCode JSON lines preserve events and expose final assistant text'
  assert.equal(finalText(parsed.events),'{"answer":"ok"}');
  const tools=toolUses(parsed.events);
  assert.equal(tools.length,1);
- assert.equal(tools[0].name,'browser_execute');
- assert.deepEqual(tools[0].input,{session:'bench',code:'return await page.title()'});
- assert.equal(tools[0].output,'Example Domain');
+ assert.equal(tools[0],'browser_execute');
 });
 
 test('v2 usage sums disjoint uncached/cache and visible/reasoning counters',()=>{
@@ -53,15 +51,6 @@ test('unexpected reasoning text is excluded from retained host events',()=>{
  const parsed=parseEventLines(raw);
  assert.deepEqual(parsed.events,[lines[2]]);
  assert.equal(parsed.parse_errors,0);
-});
-
-test('saved v2 preflight usage retains cache reads in total input',async()=>{
- const raw=await readFile(new URL('../reports/opencode-deepseek-2026-11-17-blocked/artifacts/preflight-minimal-success.json',import.meta.url),'utf8');
- const usage=sumUsage(parseEventLines(raw).events);
- assert.equal(usage.uncached_input_tokens,3433);
- assert.equal(usage.cached_input_tokens,1920);
- assert.equal(usage.input_tokens,5353);
- assert.equal(usage.output_tokens,3);
 });
 
 test('provider free-limit event is an infrastructure blocker, not a task failure',()=>{

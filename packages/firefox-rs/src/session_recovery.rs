@@ -1,6 +1,20 @@
 //! Preserve input intent in the surviving stdio proxy, without replaying commands.
 use serde_json::{json, Value};
 
+/// The input action that trusted mode performs for a tool call.
+pub fn native_action<'a>(name: &'a str, args: &'a Value) -> Option<&'a str> {
+    let action = name.strip_prefix("callisto_")?;
+    match action {
+        "click" | "fill" | "press" | "submit" | "select" | "check" | "hover" | "drag" => {
+            Some(action)
+        }
+        "page" => args["action"]
+            .as_str()
+            .filter(|action| ["hover", "check", "select"].contains(action)),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct Policy {
     trusted_requested: bool,
@@ -19,17 +33,8 @@ impl Policy {
         if name == "callisto_input" && args["action"] == "enable" {
             self.trusted_requested = true;
         }
-        let input = matches!(
-            name,
-            "callisto_click"
-                | "callisto_fill"
-                | "callisto_press"
-                | "callisto_submit"
-                | "callisto_run"
-                | "callisto_batch"
-                | "callisto_extract"
-        ) || (name == "callisto_page"
-            && matches!(args["action"].as_str(), Some("hover" | "check" | "select")));
+        let input = native_action(name, args).is_some()
+            || ["callisto_run", "callisto_batch", "callisto_extract"].contains(&name);
         if self.choice_required && input {
             return Some(
                 json!({"jsonrpc":"2.0","id":message["id"],"result":{"isError":true,"content":[{"type":"text","text":"Trusted input needs re-enabling after relay restart. Share the intended tab, then call callisto_input enable with its explicit endpoint, or explicitly disable trusted input. This action was not dispatched."}]}}),
@@ -79,7 +84,15 @@ mod tests {
         let enable = request("callisto_input", "enable");
         policy.request(&enable);
         policy.disconnected();
-        assert!(policy.request(&request("callisto_fill", "")).is_some());
+        for name in [
+            "click", "fill", "press", "submit", "select", "check", "hover", "drag", "run", "batch",
+            "extract",
+        ] {
+            let call = request(&format!("callisto_{name}"), "");
+            assert!(policy.request(&call).is_some(), "{name}");
+        }
+        assert!(policy.request(&request("callisto_page", "hover")).is_some());
+        assert!(policy.request(&request("callisto_page", "text")).is_none());
         assert!(policy.request(&request("callisto_snapshot", "")).is_none());
         let mut failed = json!({"result":{"isError":true}});
         policy.response(&enable, &mut failed);

@@ -1,4 +1,4 @@
-// Ref allocation + remap. Refs are stable by page-side DOM identity: the same
+// Ref allocation. Refs are stable by page-side DOM identity: the same
 // element gets the same `ax-N` for the life of the page, so refs survive clicks
 // and state changes without re-allocation. Mirrors packages/mini/src/ax-refs.ts.
 use anyhow::{bail, Result};
@@ -12,12 +12,11 @@ pub struct RefInfo {
     pub node_id: i64,
     pub role: String,
     pub name: String,
-    pub frame_id: String,
 }
 
 #[derive(Default)]
 pub struct RefRegistry {
-    by_node: HashMap<i64, RefInfo>,
+    by_node: HashMap<i64, String>,
     by_ref: HashMap<String, RefInfo>,
     current: HashSet<String>,
     next: usize,
@@ -39,24 +38,18 @@ impl RefRegistry {
     }
 
     /// Stable ref for a DOM node — allocated once, reused thereafter.
-    fn intern(&mut self, node_id: i64, role: &str, name: &str, frame_id: &str) -> String {
-        if let Some(existing) = self.by_node.get_mut(&node_id) {
-            existing.role = role.to_string();
-            existing.name = name.to_string();
-            existing.frame_id = frame_id.to_string();
-            self.by_ref.insert(existing.ref_.clone(), existing.clone());
-            return existing.ref_.clone();
+    fn intern(&mut self, node_id: i64, role: &str, name: &str) -> String {
+        if !self.by_node.contains_key(&node_id) {
+            self.by_node.insert(node_id, format!("ax-{}", self.next));
+            self.next += 1;
         }
-        let ref_ = format!("ax-{}", self.next);
-        self.next += 1;
+        let ref_ = self.by_node[&node_id].clone();
         let info = RefInfo {
             ref_: ref_.clone(),
             node_id,
             role: role.to_string(),
             name: name.to_string(),
-            frame_id: frame_id.to_string(),
         };
-        self.by_node.insert(node_id, info.clone());
         self.by_ref.insert(ref_.clone(), info);
         ref_
     }
@@ -73,7 +66,7 @@ impl RefRegistry {
     fn visit(&mut self, node: &mut PrunedNode) {
         if is_interactive(&node.role) {
             if let Some(node_id) = node.node_id {
-                let ref_ = self.intern(node_id, &node.role, &node.name, &node.frame_id);
+                let ref_ = self.intern(node_id, &node.role, &node.name);
                 self.current.insert(ref_.clone());
                 node.ref_ = Some(ref_);
             }
@@ -113,14 +106,6 @@ impl RefRegistry {
         }
         Ok(candidates.into_iter().next())
     }
-
-    /// Heuristic remap for a stale ref: another live ref with same role+name.
-    pub fn remap(&self, ref_: &str) -> Option<&RefInfo> {
-        let stale = self.by_ref.get(ref_)?;
-        self.by_ref
-            .values()
-            .find(|info| info.ref_ != ref_ && info.role == stale.role && info.name == stale.name)
-    }
 }
 
 fn matches_name(actual: &str, expected: Option<&str>, exact: bool) -> bool {
@@ -144,10 +129,10 @@ mod tests {
     #[test]
     fn refreshed_metadata_is_visible_through_both_indexes() {
         let mut refs = RefRegistry::new();
-        let id = refs.intern(1, "button", "Before", "old");
+        let id = refs.intern(1, "button", "Before");
         refs.current.insert(id.clone());
-        assert_eq!(refs.intern(1, "button", "After", "new"), id);
+        assert_eq!(refs.intern(1, "button", "After"), id);
         assert!(refs.find(Some("button"), Some("Before"), true).unwrap().is_none());
-        assert_eq!(refs.find(Some("button"), Some("After"), true).unwrap().unwrap().frame_id, "new");
+        assert!(refs.find(Some("button"), Some("After"), true).unwrap().is_some());
     }
 }

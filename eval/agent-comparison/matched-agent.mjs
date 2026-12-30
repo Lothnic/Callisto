@@ -3,7 +3,7 @@ import {provenance} from './provenance.mjs';
 import {MCPClient} from './mcp-client.mjs';
 import {ZenFixture} from './zen-fixture.mjs';
 import {BrowseFixture} from './browse-fixture.mjs';
-import {createFixtureServer,tasks} from './matched-fixture.mjs';
+import {createFixtureServer,tasks,zenTools} from './matched-fixture.mjs';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -60,14 +60,13 @@ async function run(engine,task,iteration,tools){
  }
  let statePassed=true;if(task.state){if(engine==='zen')statePassed=await zen.script('return document.body.dataset.done === "yes"');else{const result=await browse.execute('return await page.evaluate(()=>document.body.dataset.done === "yes")');const parsed=result.structuredContent?.value;statePassed=parsed===true||text(result).trim()==='true'||text(result).includes('"value":true');}}
  const answerPassed=typeof task.answer==='number'?Number(answer)===task.answer:answer===task.answer;
- const infrastructureError=statusError&&/^(Provider|Shared model budget|Provider did not)/.test(statusError);
+ const infrastructureError=statusError&&/^(Provider|Shared model budget)/.test(statusError);
  const row={engine,task:task.id,iteration,success:infrastructureError?null:statePassed&&answerPassed&&!statusError,outcome:infrastructureError?'infrastructure_error':statePassed&&answerPassed&&!statusError?'passed':'agent_failure',served_by:[...servedBy],provider_reported_cost_usd:costComplete&&trace.length?actualCost:null,answer,expected_answer:task.answer,state_passed:statePassed,error:statusError,elapsed_ms:performance.now()-started,tool_calls:toolCalls,tool_failures:toolFailures,response_bytes:responseBytes,usage,estimated_uncached_cost_usd:hy3?(usage.prompt_tokens*.132+usage.completion_tokens*.528)/1e6:null,trace_file:`${engine}-${task.id}-${iteration}.json`};
  await writeFile(join(root,row.trace_file),JSON.stringify({schema:'callisto.matched-trace.v1',...row,trace},null,2)+'\n',{mode:0o600});return row;
 }
 try{
  await mkdir(root,{recursive:false,mode:0o700});client=await new MCPClient(runtime,[],{...process.env,CALLISTO_TOOL_PROFILE:'full',CALLISTO_FIREFOX_STATE_DIR:state}).initialize();zen=new ZenFixture(client);await zen.start(origin+'/form');browse=new BrowseFixture();await browse.start(origin);
- const zenNames=['callisto_snapshot','callisto_run','callisto_extract','callisto_find','callisto_click','callisto_fill','callisto_press','callisto_submit','callisto_frames','callisto_frame','callisto_page'];
- const catalogs={zen:(await client.request('tools/list')).tools.filter(t=>zenNames.includes(t.name)),browse:(await browse.client.request('tools/list')).tools.filter(t=>t.name==='execute')};
+ const catalogs={zen:(await client.request('tools/list')).tools.filter(t=>zenTools.includes(t.name)),browse:(await browse.client.request('tools/list')).tools.filter(t=>t.name==='execute')};
  runs: for(let iteration=0;iteration<repetitions;iteration++)for(const task of tasks)for(const engine of iteration%2?['browse','zen']:['zen','browse']){
   const row=await run(engine,task,iteration,catalogs[engine]);results.push(row);console.error(engine,task.id,iteration,row.success?'PASS':'FAIL',row.error||'',row.usage.prompt_tokens+row.usage.completion_tokens);
   await writeFile(join(root,'results.json'),JSON.stringify({schema:'callisto.matched-agent-report.v1',created_at:new Date().toISOString(),...await provenance(),model,provider,browser_versions:{zen:zen.capabilities.browserVersion,browse_cli:(await exec('browse',['--version'])).stdout.trim()},viewport:{width:1440,height:900},repetitions,tasks,catalogs,budget,pricing:hy3?{basis:'Estimated uncached list price, not an invoice; caching discounts excluded',input_usd_per_million:.132,output_usd_per_million:.528,source:provider==='openrouter'?'https://openrouter.ai/api/v1/models':'https://www.siliconflow.com/models/tencent',checked_at:'2026-11-15'}:null,comparison_available:results.length===tasks.length*repetitions*2&&results.every(r=>r.outcome!=='infrastructure_error'),requested_runs:tasks.length*repetitions*2,completed_agent_runs:results.filter(r=>r.outcome!=='infrastructure_error').length,scope:'Local fixtures; independent persistent test profiles; setup, navigation and evaluator calls excluded from timing/tool totals. Different native tool schemas and observations; restricted task catalogs disclosed above. No production reliability claim.',results},null,2)+'\n');

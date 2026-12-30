@@ -55,9 +55,8 @@ a different host identity instead of silently measuring another interface.
 
 Actual OpenCode config resolution, native/compact MCP routing, contracts and
 browser operations are checked without a model call. Model-driven OpenCode
-composition and comparative performance remain unmeasured because the free
-provider returned HTTP 429 during the approved availability preflight. The old pilot is not silently reclassified as a
-default-host experiment.
+composition remains unmeasured because the free
+provider returned HTTP 429 during the approved availability preflight.
 
 ## Smaller observations and useful action outcomes
 
@@ -129,11 +128,6 @@ pointer dragging, redacted human recording and confirmation, named tabs, real
 console logs, viewport/screenshot pixel changes, prompts and lease revocation.
 WebMCP checks cover both absent support and a page-provided fixture implementation;
 they do not certify native browser WebMCP support.
-
-OpenCode config resolution is a setup check. Engineering correctness alone
-does not establish a comparative win. See the separate
-[screening report](../eval/reports/step5-2026-11-17/README.md) for measured
-Luna outcomes, regressions, usage and limits.
 
 Protocol references: [WebDriver BiDi](https://www.w3.org/TR/webdriver-bidi/) and
 [WebMCP draft](https://webmachinelearning.github.io/webmcp/).

@@ -16,11 +16,9 @@ def main():
     subsets_dir = current_dir / "subsets"
     subsets_dir.mkdir(parents=True, exist_ok=True)
     
-    # Download raw datasets
     data_content = download_file(DATA_URL)
     answers_content = download_file(ANSWERS_URL)
     
-    # Parse reference answers
     answers_data = json.loads(answers_content)
     answers_map = {}
     for web_name, site_data in answers_data.items():
@@ -30,7 +28,6 @@ def main():
             if ans_id is not None:
                 answers_map[(web_name, int(ans_id))] = ans_val
                 
-    # Parse tasks
     tasks = []
     lines = data_content.strip().splitlines()
     for line in lines:
@@ -40,26 +37,17 @@ def main():
         web_name = row["web_name"]
         
         orig_id = row["id"]
-        try:
-            _, id_num_str = orig_id.split("--")
-            id_num = int(id_num_str)
-        except Exception:
-            id_num = len(tasks)
+        id_num = int(orig_id.split("--")[1])
             
         expected = answers_map.get((web_name, id_num))
         
-        # Standardize task_id
         standard_site = web_name.lower().replace(" ", "")
         task_id = f"webvoyager-{standard_site}-{id_num}"
         
-        # Extract site domain
         start_url = row["web"]
-        try:
-            domain = urlparse(start_url).netloc
-            if domain.startswith("www."):
-                domain = domain[4:]
-        except Exception:
-            domain = standard_site
+        domain = urlparse(start_url).netloc
+        if domain.startswith("www."):
+            domain = domain[4:]
             
         task = {
             "id": task_id,
@@ -77,7 +65,6 @@ def main():
         }
         tasks.append(task)
         
-    # Write full.jsonl
     full_path = subsets_dir / "full.jsonl"
     print(f"Writing {len(tasks)} tasks to {full_path}...")
     with open(full_path, "w", encoding="utf-8") as f:
@@ -98,10 +85,9 @@ def main():
         num_to_select = 3 if idx < 10 else 4
         total_group_tasks = len(group_tasks)
         for i in range(num_to_select):
-            select_idx = int(i * (total_group_tasks - 1) / (num_to_select - 1)) if num_to_select > 1 else 0
+            select_idx = int(i * (total_group_tasks - 1) / (num_to_select - 1))
             pr_tasks.append(group_tasks[select_idx])
             
-    # Write pr-50.jsonl
     pr_path = subsets_dir / "pr-50.jsonl"
     print(f"Writing {len(pr_tasks)} tasks to {pr_path}...")
     with open(pr_path, "w", encoding="utf-8") as f:

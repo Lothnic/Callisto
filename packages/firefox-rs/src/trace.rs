@@ -30,7 +30,6 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
             )
         })?;
     if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
-        drop(file);
         let _ = std::fs::remove_file(path);
         return Err(error.into());
     }
@@ -120,16 +119,8 @@ impl Recorder {
         if !directory.is_absolute() {
             bail!("Trace directory must be absolute");
         }
-        let screenshots = args
-            .get("screenshots")
-            .map(|v| v.as_bool().context("screenshots must be boolean"))
-            .transpose()?
-            .unwrap_or(false);
-        let snapshots = args
-            .get("snapshots")
-            .map(|v| v.as_bool().context("snapshots must be boolean"))
-            .transpose()?
-            .unwrap_or(false);
+        let screenshots = args["screenshots"] == true;
+        let snapshots = args["snapshots"] == true;
         std::fs::DirBuilder::new()
             .mode(0o700)
             .create(&directory)
@@ -179,10 +170,6 @@ impl Recorder {
         self.manifest(false)?;
         Ok(self.sequence)
     }
-    #[cfg(test)]
-    pub fn finish(&mut self, sequence: u64, success: bool, elapsed: u128) -> Result<()> {
-        self.finish_measured(sequence, success, elapsed, None)
-    }
     pub fn finish_measured(
         &mut self,
         sequence: u64,
@@ -202,8 +189,7 @@ impl Recorder {
             json!({"event":"end","sequence":sequence,"time_ms":now_ms(),"success":success,"elapsed_ms":elapsed,"measurement":measurement})
         )?;
         self.log.flush()?;
-        self.manifest(false)?;
-        Ok(())
+        self.manifest(false)
     }
     pub fn interrupt(&mut self) -> Result<()> {
         // A dropped future cannot tell whether the browser performed the write.
@@ -256,8 +242,7 @@ impl Recorder {
         write_new(&self.directory.join(name), bytes)?;
         self.files
             .push(json!({"path":name,"format":format,"bytes":bytes.len(),"after_sequence":self.sequence,"time_ms":now_ms()}));
-        self.manifest(false)?;
-        Ok(())
+        self.manifest(false)
     }
     fn manifest(&self, complete: bool) -> Result<()> {
         let value = json!({"schema":"callisto.browser-evidence.v1","started_ms":self.started,"ended_ms":if complete{Some(now_ms())}else{None},"complete":complete && self.pending.is_empty() && self.capture_errors==0,"pending_actions":self.pending.len(),"failed_actions":self.failed_actions,"measurements":self.metrics,"interrupted_actions":self.interrupted_actions,"task_success":null,"requested_evidence":{"screenshots":self.screenshots,"snapshots":self.snapshots},"capture_errors":self.capture_errors,"actions":self.sequence,"checkpoints":self.checkpoints,"files":self.files,"action_log":{"path":"actions.jsonl","format":"callisto-redacted-jsonl-v1"},"redaction":{"tool_arguments":"credential fields and fill values removed","screenshots_and_snapshots":"private page content; not guaranteed redacted","network":"see HAR capture metadata"},"compatibility":{"playwright_trace_viewer":false,"benchmark_native_evaluation_executed":false}});
@@ -285,7 +270,7 @@ mod tests {
         let dir = root.path().join("task");
         let mut trace = Recorder::start(&json!({"directory":dir})).unwrap();
         let seq=trace.begin("callisto_fill",&json!({"value":"do-not-log","url":"https://example.test/api?token=secret","nested":{"authorization":"Bearer secret"}})).unwrap();
-        trace.finish(seq, true, 5).unwrap();
+        trace.finish_measured(seq, true, 5, None).unwrap();
         trace.stop().unwrap();
         let actions = std::fs::read_to_string(dir.join("actions.jsonl")).unwrap();
         assert!(!actions.contains("do-not-log"));
@@ -349,11 +334,11 @@ mod tests {
         let sequence = recorder
             .begin("callisto_click", &json!({"ref":"ax-1"}))
             .unwrap();
-        recorder.finish(sequence, false, 10).unwrap();
+        recorder.finish_measured(sequence, false, 10, None).unwrap();
         recorder
             .checkpoint(Some(&json!({"text":"Failure state"})), None)
             .unwrap();
-        assert!(recorder.finish(sequence, true, 10).is_err());
+        assert!(recorder.finish_measured(sequence, true, 10, None).is_err());
         recorder.stop().unwrap();
         let manifest: Value =
             serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();

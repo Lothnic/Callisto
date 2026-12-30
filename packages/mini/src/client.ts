@@ -52,8 +52,6 @@ export interface Session {
 export interface ConnectBrowseOpts {
   /** Explicit navigation scope; no unrestricted connected sessions. */
   allowedOrigins: string[]
-  /** The upstream browse CLI executable; defaults to the installed browse. */
-  browseCommand?: string
 }
 
 export interface ConnectCDPOpts {
@@ -90,31 +88,25 @@ const DEFAULT_VIEWPORT: Viewport = { width: 1440, height: 900 }
 // Match current BrowserOS/Chromium major so UA and binary don't disagree (bot signals).
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
-const BUNDLED_BROWSEROS = path.resolve(__dirname, '../browseros/browseros')
 /** Callisto Browser install / build output (RFC 0006). Checked before stock BrowserOS. */
 const CALLISTO_BROWSER_CANDIDATES = [
   process.env.CALLISTO_BROWSER_PATH,
   path.resolve(__dirname, '../../callisto-browser/out/callisto'),
   path.resolve(__dirname, '../../callisto-browser/.work/browseros/out/callisto'),
   path.resolve(process.env.HOME || '', '.local/callisto/callisto'),
+  path.resolve(__dirname, '../browseros/browseros'),
 ].filter((p): p is string => Boolean(p))
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 function resolveChromePath(explicit?: string): string | undefined {
-  if (explicit) return explicit
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
-  for (const candidate of CALLISTO_BROWSER_CANDIDATES) {
-    if (existsSync(candidate)) return candidate
-  }
-  if (existsSync(BUNDLED_BROWSEROS)) return BUNDLED_BROWSEROS
-  return undefined
+  return explicit || process.env.CHROME_PATH || CALLISTO_BROWSER_CANDIDATES.find((p) => existsSync(p))
 }
 
 /** Flags that make Chromium look like a test harness to bot walls. */
 const AUTOMATION_FLAG_BLOCKLIST = new Set([
-  '--enable-automation',
   '--disable-extensions', // we load our extension explicitly; keep the default off
   '--propagate-iph-for-testing',
+  '--mute-audio',
 ])
 
 async function connectCdp(port: number, target?: string): Promise<CDP.Client> {
@@ -180,10 +172,6 @@ async function applyViewport(
   if (userAgent) await cdp.Network.setUserAgentOverride({ userAgent })
 }
 
-function hasNoSandbox(flags: string[]): boolean {
-  return flags.some((f) => f === '--no-sandbox' || f.startsWith('--no-sandbox='))
-}
-
 /**
  * Ubuntu 23.10+ / many hardened hosts set AppArmor to block unprivileged user
  * namespaces. Chromium then fatals with "No usable sandbox!" and chrome-launcher
@@ -193,10 +181,9 @@ function hasNoSandbox(flags: string[]): boolean {
  * before launch. Opt out with CALLISTO_REQUIRE_SANDBOX=1.
  */
 function shouldDisableChromeSandbox(flags: string[]): boolean {
-  if (hasNoSandbox(flags)) return false
+  if (flags.includes('--no-sandbox')) return false
   if (process.env.CALLISTO_REQUIRE_SANDBOX === '1') return false
   if (process.env.CALLISTO_NO_SANDBOX === '1') return true
-  if (process.platform !== 'linux') return false
   try {
     const restricted = readFileSync(
       '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
@@ -208,18 +195,11 @@ function shouldDisableChromeSandbox(flags: string[]): boolean {
   }
 }
 
-function buildChromeFlags(opts: LaunchOpts, extra: string[] = []): string[] {
+function buildChromeFlags(opts: LaunchOpts): string[] {
   const headless = opts.headless ?? true
-  const defaultFlags = ChromeLauncher.Launcher.defaultFlags().filter((flag) => {
-    const base = flag.split('=')[0]
-    if (AUTOMATION_FLAG_BLOCKLIST.has(flag) || AUTOMATION_FLAG_BLOCKLIST.has(base)) return false
-    if (flag === '--mute-audio') return false
-    return true
-  })
+  const defaultFlags = ChromeLauncher.Launcher.defaultFlags().filter((flag) => !AUTOMATION_FLAG_BLOCKLIST.has(flag))
   const flags = [
     ...defaultFlags,
-    '--no-first-run',
-    '--no-default-browser-check',
     '--disable-gpu',
     '--disable-browseros-server',
     '--disable-blink-features=AutomationControlled',
@@ -233,7 +213,6 @@ function buildChromeFlags(opts: LaunchOpts, extra: string[] = []): string[] {
     flags.push('--start-maximized')
   }
   if (opts.chromeFlags) flags.push(...opts.chromeFlags)
-  flags.push(...extra)
   if (shouldDisableChromeSandbox(flags)) {
     process.stderr.write(
       '[callisto/mini] AppArmor restricts unprivileged user namespaces; ' +
@@ -300,7 +279,6 @@ export async function launchChrome(opts: LaunchOpts = {}): Promise<Session> {
 
 /** Repoint the session's protocol connection at another tab (target). */
 export async function switchTarget(session: Session, targetId: string): Promise<void> {
-  if (session.mode === 'connected') throw new Error('Switching tabs in connected mode is not supported yet')
   if (!session.chrome) throw new Error('No owned Chrome process')
   await session.cdp.close()
   const cdp = await connectCdp(session.chrome.port, targetId)
@@ -330,7 +308,7 @@ export async function connectBrowse(opts: ConnectBrowseOpts): Promise<Session> {
   if (!opts.allowedOrigins.length) throw new Error('Connected mode requires at least one allowed origin')
   const id = `callisto-${randomUUID()}`
   const client = new Client({ name: 'callisto-connected', version: '0.1.0' })
-  const command = opts.browseCommand ?? process.env.CALLISTO_BROWSE_COMMAND ?? 'browse'
+  const command = process.env.CALLISTO_BROWSE_COMMAND ?? 'browse'
   const env: Record<string, string> = { ...getDefaultEnvironment() }
   for (const [name, value] of Object.entries(process.env)) {
     if (value && (/^OPENCODE_BROWSER_/.test(name) || /^XDG_(CONFIG|DATA|STATE|CACHE)_HOME$/.test(name))) env[name] = value

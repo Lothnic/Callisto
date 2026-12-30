@@ -1,8 +1,7 @@
 // Small end-to-end model-driven comparison on a local, resettable site.
-// Run from packages/mini via npm run benchmark:agent (see README).
+// See README.md for how to run it.
 import { createServer } from 'node:http'
 import { readFile, writeFile } from 'node:fs/promises'
-import { performance } from 'node:perf_hooks'
 import { execFile as execFileCallback } from 'node:child_process'
 import { promisify } from 'node:util'
 import { chromium } from '../../packages/mini/node_modules/playwright-core/index.mjs'

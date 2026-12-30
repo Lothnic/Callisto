@@ -4,7 +4,6 @@
 // walking the DOM in the page. The shape deliberately mirrors Chromium's
 // accessibility tree closely enough that the existing pruning, ref allocation
 // and formatting rules apply unchanged.
-use anyhow::{anyhow, Result};
 use serde::Deserialize;
 
 pub const SNAPSHOT_JS: &str = r#"(() => {
@@ -60,7 +59,6 @@ pub const SNAPSHOT_JS: &str = r#"(() => {
       case "DIALOG": return "dialog";
       case "FIGURE": return "figure";
       case "BLOCKQUOTE": return "blockquote";
-      case "P": return "paragraph";
       default: return "generic";
     }
   };
@@ -105,14 +103,13 @@ pub const SNAPSHOT_JS: &str = r#"(() => {
     return "";
   };
   const valueOf = (el, role) => {
-    if (role === "textbox" || role === "searchbox" || role === "spinbutton") {
+    if (role === "textbox" || role === "searchbox" || role === "spinbutton" || role === "slider") {
       if ((el.getAttribute("type") || "").toLowerCase() === "password") return "[REDACTED]";
       return el.value == null ? "" : String(el.value);
     }
     if (role === "combobox" || role === "listbox") {
       try { return Array.from(el.selectedOptions || []).map((o) => textOf(o)).join(", "); } catch (e) { return ""; }
     }
-    if (role === "slider") return el.value == null ? "" : String(el.value);
     return "";
   };
   const stateOf = (el, role) => {
@@ -141,7 +138,7 @@ pub const SNAPSHOT_JS: &str = r#"(() => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = (node.nodeValue || "").replace(/\s+/g, " ").trim();
       if (!text) return;
-      push({ id: -1, role: "StaticText", name: text, description: "", value: "", state: [], parent, frameId });
+      push({ id: -1, role: "StaticText", name: text, value: "", state: [], parent, frameId });
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -174,7 +171,6 @@ pub const SNAPSHOT_JS: &str = r#"(() => {
     const index = push({
       id, role,
       name: nameOf(el, role),
-      description: el.getAttribute("aria-description") || "",
       value: valueOf(el, role),
       state,
       parent,
@@ -182,7 +178,7 @@ pub const SNAPSHOT_JS: &str = r#"(() => {
     });
     for (const child of (el.shadowRoot || el).childNodes) walk(child, index, frameId);
   };
-  const root = push({ id: -1, role: "RootWebArea", name: document.title || "", description: "", value: "", state: [], parent: -1, frameId: "main" });
+  const root = push({ id: -1, role: "RootWebArea", name: document.title || "", value: "", state: [], parent: -1, frameId: "main" });
   const rootEl = document.body || document.documentElement;
   if (rootEl) for (const child of rootEl.childNodes) walk(child, root, "main");
   return JSON.stringify({ url: location.href, title: document.title || "", nodes: out, warnings });
@@ -193,8 +189,7 @@ pub const SNAPSHOT_JS: &str = r#"(() => {
 pub const ACTIONABLE_JS: &str = r#"function(id, action) {
   const st = globalThis.__callisto;
   const el = st && st.byId.get(id);
-  if (!el) return JSON.stringify({ reason: "detached" });
-  if (!el.isConnected) return JSON.stringify({ reason: "detached" });
+  if (!el?.isConnected) return JSON.stringify({ reason: "detached" });
   el.scrollIntoView({ block: "nearest", inline: "nearest", behavior:"instant" });
   const composedClosest=(el,selector)=>{for(let node=el;node;node=node.parentElement||node.getRootNode()?.host)if(node.matches(selector))return node;return null;};
   const style = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -238,16 +233,10 @@ pub const ACTIONABLE_JS: &str = r#"function(id, action) {
 pub struct RawNode {
     pub id: i64,
     pub role: String,
-    #[serde(default)]
     pub name: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default)]
     pub value: String,
-    #[serde(default)]
     pub state: Vec<String>,
     pub parent: i64,
-    #[serde(default)]
     pub frame_id: String,
 }
 
@@ -256,7 +245,6 @@ pub struct RawSnapshot {
     pub url: String,
     pub title: String,
     pub nodes: Vec<RawNode>,
-    #[serde(default)]
     pub warnings: Vec<String>,
 }
 
@@ -266,8 +254,4 @@ pub struct Snapshot {
     pub title: String,
     pub text: String,
     pub warnings: Vec<String>,
-}
-
-pub fn parse(raw: &str) -> Result<RawSnapshot> {
-    serde_json::from_str(raw).map_err(|error| anyhow!("could not parse page snapshot: {error}"))
 }

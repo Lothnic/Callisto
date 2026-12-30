@@ -9,7 +9,7 @@ export const tasks = [
  {id:'python-json',name:'Python documentation',start:'https://docs.python.org/3/',origins:['https://docs.python.org'],instruction:'Find the Python documentation for json.loads. Report the exception raised for invalid JSON and the supported types of its input argument s. Cite the relevant documentation page and a short supporting quote.',expected:{error:'JSONDecodeError',inputs:['str','bytes','bytearray']},checks:[/JSONDecodeError/,/\bstr\b|string/i,/\bbytes\b/,/\bbytearray\b/],source:/docs\.python\.org\/3(?:\.\d+)?\/library\/json\.html/i},
  {id:'govuk-calendar',name:'GOV.UK holiday calendar',start:'https://www.gov.uk/bank-holidays',origins:['https://www.gov.uk'],instruction:'Use the GOV.UK bank holiday calendar for Scotland in 2027. Report the dates of the summer bank holiday and St Andrew’s Day. Cite the calendar page and a short supporting quote.',oracle:'holidays',checks:[],source:/gov\.uk\/bank-holidays/i},
 ];
-export const normalize = value => String(value).normalize('NFKC').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim().toLowerCase();
+const normalize = value => String(value).normalize('NFKC').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim().toLowerCase();
 function datePattern(date){
  const [year,month,day]=date.split('-');
  const name=['January','February','March','April','May','June','July','August','September','October','November','December'][Number(month)-1];
@@ -22,7 +22,6 @@ export function applyOracles(oracles){
   if(task.oracle==='pypi'){const x=oracles.pypi;task.expected=x;task.checks=[new RegExp(x.version.replaceAll('.','\\.')),new RegExp(x.requires_python.replace(/^[^\d]+/, '').replaceAll('.','\\.'))];}
   if(task.oracle==='holidays'){task.expected=oracles.holidays;task.checks=[/\b2027\b/,...oracles.holidays.map(x=>datePattern(x.date))];}
  }
- return tasks;
 }
 export function evaluate(task,final,events){
  const answer=String(final?.answer||'');const sources=Array.isArray(final?.evidence)?final.evidence:[];

@@ -1,8 +1,6 @@
 # Node
 node_modules/
 dist/
-*.tsbuildinfo
-npm-debug.log*
 
 # Python
 __pycache__/
@@ -10,13 +8,9 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
-.pytest_cache/
 
 # Callisto runtime
-.callisto/
-/tmp/callisto/
 runs/
-eval/runs/
 
 # Chrome for Testing binary (downloaded per-machine, never committed)
 chrome/
@@ -41,6 +35,5 @@ chrome/
 # BrowserOS local binary dependencies
 /packages/mini/browseros/
 
-# Callisto Browser build worktree (synced BrowserOS + Chromium out/)
+# Callisto Browser build worktree (synced BrowserOS)
 /packages/callisto-browser/.work/
-/packages/callisto-browser/out/

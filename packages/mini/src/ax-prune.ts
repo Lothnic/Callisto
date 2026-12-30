@@ -6,7 +6,6 @@ export interface RawNode {
   id: string // `${frameId}:${nodeId}` — nodeIds collide across frames
   role: string // verbatim CDP role token (mixed case: 'button', 'StaticText')
   name: string
-  description?: string
   value?: string
   state: string[]
   backendDOMNodeId?: number
@@ -17,7 +16,6 @@ export interface RawNode {
 export interface PrunedNode {
   role: string
   name: string
-  description?: string
   value?: string
   state: string[]
   backendDOMNodeId?: number
@@ -70,7 +68,7 @@ const INTERACTIVE = new Set([
 
 // Structural / landmark roles — kept for context, not reffed. Landmarks live
 // here so they are never dropped as "role-less wrappers" (roadmap pitfall).
-const STRUCTURAL = new Set([
+export const STRUCTURAL = new Set([
   'main',
   'navigation',
   'banner',
@@ -88,8 +86,6 @@ const STRUCTURAL = new Set([
   'cell',
   'columnheader',
   'rowheader',
-  'dialog',
-  'alertdialog',
   'alert',
   'status',
   'tablist',
@@ -123,7 +119,6 @@ function classify(node: RawNode, ancestorName: string): Keep {
     return 'keep'
   }
 
-  if (role === 'group') return node.name.trim() ? 'keep' : 'hoist'
   if (STRUCTURAL.has(role)) return 'keep'
 
   // Unknown role: keep if it carries a name, else hoist.
@@ -138,7 +133,6 @@ function toPruned(node: RawNode): PrunedNode {
   return {
     role: node.role,
     name,
-    description: node.description,
     value: node.value,
     state: node.state,
     backendDOMNodeId: node.backendDOMNodeId,

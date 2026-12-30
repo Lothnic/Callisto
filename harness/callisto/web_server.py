@@ -11,10 +11,8 @@ from aiohttp import web
 
 log = logging.getLogger("callisto.web_server")
 
-# Global list of active WebSocket connections
 _websockets: set[web.WebSocketResponse] = set()
 
-# Global task queue to handle tasks sent from the sidebar UI
 task_queue: asyncio.Queue[str] = asyncio.Queue()
 UI_TOKEN = web.AppKey("ui_token", str)
 
@@ -30,8 +28,6 @@ async def local_host_only(request: web.Request, handler: Callable) -> web.Stream
 
 async def broadcast(message: dict[str, Any]) -> None:
     """Send a JSON message to all connected sidebars."""
-    if not _websockets:
-        return
     data = json.dumps(message)
     for ws in list(_websockets):
         try:
@@ -41,7 +37,6 @@ async def broadcast(message: dict[str, Any]) -> None:
 
 
 async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
-    """Handles WebSocket communication with the sidebar UI."""
     if request.headers.get("Origin") != f"{request.scheme}://{request.host}":
         raise web.HTTPForbidden(text="Sidebar origin required.")
     expected = "callisto-token." + request.app[UI_TOKEN]
@@ -64,7 +59,6 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                         task = data.get("task", "").strip()
                         if task:
                             await task_queue.put(task)
-                            await broadcast({"type": "info", "message": f"Task queued: {task}"})
                 except Exception as e:
                     log.error("WebSocket message processing error: %s", e)
             elif msg.type == web.WSMsgType.ERROR:
@@ -76,7 +70,6 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
 
 
 async def sidebar_html_handler(request: web.Request) -> web.Response:
-    """Serves the premium Callisto Assistant Web UI."""
     html_content = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -408,9 +401,7 @@ async def sidebar_html_handler(request: web.Request) -> web.Response:
       } 
       else if (data.type === "step_end") {
         if (currentStepCard) {
-          const detailsDiv = currentStepCard.querySelector(".step-details");
           const placeholder = currentStepCard.querySelector(".step-result-placeholder");
-          const arrow = currentStepCard.querySelector(".step-arrow");
           
           const resultStr = JSON.stringify(data.result, null, 2);
           const hasError = data.result.error !== undefined;
@@ -439,9 +430,6 @@ async def sidebar_html_handler(request: web.Request) -> web.Response:
         taskInput.disabled = false;
         sendBtn.disabled = false;
       } 
-      else if (data.type === "info") {
-        console.log("Info from server: ", data.message);
-      }
     }
 
     function toggleDetails(header) {
@@ -493,7 +481,6 @@ async def sidebar_html_handler(request: web.Request) -> web.Response:
 
 
 async def start_server(port: int = 54321) -> web.AppRunner:
-    """Start the web server runner."""
     app = web.Application(middlewares=[local_host_only])
     app[UI_TOKEN] = secrets.token_urlsafe(32)
     app.router.add_get("/ws", websocket_handler)

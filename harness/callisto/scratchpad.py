@@ -26,13 +26,11 @@ def write_scratchpad(history: list[dict[str, Any]]) -> None:
         if content:
             lines.append(f"{content}\n\n")
         for tc in tool_calls:
-            fn = tc.get("function", {}) if isinstance(tc, dict) else {}
-            name = fn.get("name", tc.get("name", "?"))
-            args = fn.get("arguments", tc.get("arguments", {}))
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except json.JSONDecodeError:
-                    pass
-            lines.append(f"**tool_call:** `{name}`\n```json\n{json.dumps(args, indent=2)}\n```\n\n")
+            fn = tc["function"]
+            args = fn["arguments"]
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                pass
+            lines.append(f"**tool_call:** `{fn['name']}`\n```json\n{json.dumps(args, indent=2)}\n```\n\n")
     _SCRATCH_FILE.write_text("".join(lines), encoding="utf-8")

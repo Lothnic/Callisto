@@ -20,7 +20,6 @@ log = logging.getLogger(__name__)
 
 _DB_PATH = Path.home() / ".callisto" / "memory.db"
 _EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-_EMBEDDING_DIM = 384
 
 
 @dataclass
@@ -48,17 +47,12 @@ class MemoryStore:
             print(m.task, m.similarity)
     """
 
-    def __init__(self, db_path: Path | str | None = None) -> None:
-        self._db_path = Path(db_path) if db_path else _DB_PATH
+    def __init__(self) -> None:
         self._model: Any = None
-        self._available = self._check_available()
+        self.available = self._check_available()
 
-        if self._available:
+        if self.available:
             self._init_db()
-
-    @property
-    def available(self) -> bool:
-        return self._available
 
     def _check_available(self) -> bool:
         try:
@@ -74,8 +68,8 @@ class MemoryStore:
             return False
 
     def _init_db(self) -> None:
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(str(self._db_path)) as conn:
+        _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(_DB_PATH)) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS memories (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,7 +80,6 @@ class MemoryStore:
                     embedding BLOB NOT NULL
                 )
             """)
-            conn.commit()
 
     def _get_model(self) -> Any:
         """Load the embedding model lazily (first call only)."""
@@ -114,20 +107,16 @@ class MemoryStore:
 
         Called at task end on success.
         """
-        if not self._available:
-            return
-
         embedding = self._embed(task + " " + summary)
         created_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         pages_json = json.dumps(pages or [])
 
-        with sqlite3.connect(str(self._db_path)) as conn:
+        with sqlite3.connect(str(_DB_PATH)) as conn:
             conn.execute(
                 "INSERT INTO memories (task, summary, pages, created_at, embedding) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (task, summary, pages_json, created_at, embedding),
             )
-            conn.commit()
 
         log.info("stored memory for task: %s", task[:80])
 
@@ -135,16 +124,13 @@ class MemoryStore:
         """
         Find the top-K most similar past memories by cosine similarity.
 
-        Returns an empty list if memory is disabled or no memories exist.
+        Returns an empty list if no memories exist.
         """
-        if not self._available:
-            return []
-
         import numpy as np
 
         query_vec = np.frombuffer(self._embed(query), dtype=np.float32)
 
-        with sqlite3.connect(str(self._db_path)) as conn:
+        with sqlite3.connect(str(_DB_PATH)) as conn:
             rows = conn.execute(
                 "SELECT task, summary, pages, created_at, embedding FROM memories"
             ).fetchall()
@@ -180,9 +166,6 @@ class MemoryStore:
 
         Token-budget capped at ~2K tokens (8000 chars).
         """
-        if not memories:
-            return ""
-
         lines = ["## Relevant past experience\n"]
         used = len(lines[0])
 

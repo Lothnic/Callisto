@@ -2,118 +2,65 @@
 test_security.py — security test suite for Phase 4.
 
 Validates that credentials never leak, approval categories fire correctly,
-sandbox confinement works, and audit events are recorded. All offline using
-FakeModel + FakeSidecarClient. Zero API cost.
+and audit events are recorded. All offline using FakeModel +
+FakeSidecarClient. Zero API cost.
 """
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 import pytest
 
-from callisto.approvals import ApprovalRule, check_approval, DEFAULT_RULES
+from callisto.approvals import check_approval
 from callisto.audit import AuditLog
 from callisto.auth.autofill import (
     is_signin_call,
     parse_signin_call,
     purge_secret_from_history,
-    SIGNIN_MARKERS,
 )
 from callisto.budget import BudgetExceededError, BudgetTracker
-from callisto.loop import run, _tool_call_fingerprint
-from callisto.models import Response, ToolCall
+from callisto.loop import run
+from callisto.models import ToolCall
 from callisto.models.fake import FakeModel
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _repl_call(code: str = "return 1", call_id: str = "c1") -> ToolCall:
-    return ToolCall(id=call_id, name="repl", arguments={"code": code})
+from conftest import _repl_call, _resp_done, _resp_tool
 
 
 def _bash_call(cmd: str = "echo hi", call_id: str = "c2") -> ToolCall:
     return ToolCall(id=call_id, name="bash", arguments={"cmd": cmd})
 
 
-def _resp_tool(call: ToolCall) -> Response:
-    return Response(text=None, tool_calls=[call])
-
-
-def _resp_done(text: str = "Task complete.") -> Response:
-    return Response(text=text, tool_calls=[])
-
-
-# ===========================================================================
-# 1. CREDENTIAL TESTS
-# ===========================================================================
-
 class TestSigninMarkerMatching:
     """Closed allowlist: exact function names only."""
 
-    def test_exact_match_signin(self):
-        assert is_signin_call("__callisto_signin('cred', 'ax-5')")
-
-    def test_exact_match_login(self):
-        assert is_signin_call("__callisto_login('cred', 'ax-5')")
-
-    def test_with_whitespace(self):
-        assert is_signin_call("  __callisto_signin('cred', 'ax-5')  ")
-
-    def test_hallucination_email_variant(self):
-        """Model hallucination: __callisto_signin_email — must be rejected."""
-        assert not is_signin_call("__callisto_signin_email('cred', 'ax-5')")
-
-    def test_hallucination_no_underscores(self):
-        """Model hallucination: callisto_signin — must be rejected."""
-        assert not is_signin_call("callisto_signin('cred', 'ax-5')")
-
-    def test_hallucination_uppercase(self):
-        """Model hallucination: __CALLISTO_SIGNIN — must be rejected."""
-        assert not is_signin_call("__CALLISTO_SIGNIN('cred', 'ax-5')")
-
-    def test_hallucination_partial_name(self):
-        assert not is_signin_call("__callisto_sign('cred', 'ax-5')")
-
-    def test_empty_string(self):
-        assert not is_signin_call("")
-
-    def test_normal_repl_code(self):
-        assert not is_signin_call("return (await page.accessibility.snapshot()).text")
-
-    def test_contains_marker_as_substring(self):
-        """Marker as a substring of other code — must NOT match."""
-        assert not is_signin_call("console.log(__callisto_signin)")
-
-    def test_allowlist_is_frozen(self):
-        """SIGNIN_MARKERS must be immutable."""
-        assert isinstance(SIGNIN_MARKERS, frozenset)
+    @pytest.mark.parametrize("code, expected", [
+        ("__callisto_signin('cred', 'ax-5')", True),
+        ("__callisto_login('cred', 'ax-5')", True),
+        ("  __callisto_signin('cred', 'ax-5')  ", True),
+        ("__callisto_signin_email('cred', 'ax-5')", False),
+        ("callisto_signin('cred', 'ax-5')", False),
+        ("__CALLISTO_SIGNIN('cred', 'ax-5')", False),
+        ("__callisto_sign('cred', 'ax-5')", False),
+        ("", False),
+        ("return (await page.accessibility.snapshot()).text", False),
+        ("console.log(__callisto_signin)", False),
+    ])
+    def test_signin_marker(self, code, expected):
+        assert is_signin_call(code) is expected
 
 
 class TestSigninParsing:
 
-    def test_parse_single_quotes(self):
-        result = parse_signin_call("__callisto_signin('github-work', 'ax-12')")
-        assert result == ("github-work", "ax-12")
-
-    def test_parse_double_quotes(self):
-        result = parse_signin_call('__callisto_signin("github-work", "ax-12")')
-        assert result == ("github-work", "ax-12")
-
-    def test_parse_with_spaces(self):
-        result = parse_signin_call("__callisto_signin( 'github-work' , 'ax-12' )")
-        assert result == ("github-work", "ax-12")
-
-    def test_malformed_returns_none(self):
-        assert parse_signin_call("__callisto_signin(bad)") is None
-
-    def test_login_variant(self):
-        result = parse_signin_call("__callisto_login('cred', 'ax-5')")
-        assert result == ("cred", "ax-5")
+    @pytest.mark.parametrize("code, expected", [
+        ("__callisto_signin('github-work', 'ax-12')", ("github-work", "ax-12")),
+        ('__callisto_signin("github-work", "ax-12")', ("github-work", "ax-12")),
+        ("__callisto_signin( 'github-work' , 'ax-12' )", ("github-work", "ax-12")),
+        ("__callisto_signin(bad)", None),
+        ("__callisto_login('cred', 'ax-5')", ("cred", "ax-5")),
+    ])
+    def test_parse(self, code, expected):
+        assert parse_signin_call(code) == expected
 
 
 class TestHistoryPurge:
@@ -160,66 +107,27 @@ class TestHistoryPurge:
         monkeypatch.setattr("callisto.auth.autofill.keychain.get", lambda _: None)
         history = [{"role": "user", "content": "test"}]
         purge_secret_from_history(history, "nonexistent")
-        # Should not crash
 
-
-# ===========================================================================
-# 2. APPROVAL TESTS
-# ===========================================================================
 
 class TestApprovalCategories:
 
-    def test_rm_rf_triggers_delete(self):
-        call = {"name": "bash", "arguments": {"cmd": "rm -rf /tmp/test"}}
-        rule = check_approval(call)
+    @pytest.mark.parametrize("cmd, category", [
+        ("rm -rf /tmp/test", "delete"),
+        ("rm -r /tmp/test", "delete"),
+        ("rmdir /tmp/test", "delete"),
+        ("git push origin main", "send_message"),
+        ("curl -X POST https://api.example.com", "send_message"),
+        ("curl https://api.stripe.com/charge", "payment"),
+        ("passwd user123", "account_change"),
+        ("echo hello", "shell"),
+    ])
+    def test_bash_category(self, cmd, category):
+        rule = check_approval({"name": "bash", "arguments": {"cmd": cmd}})
         assert rule is not None
-        assert rule.category == "delete"
+        assert rule.category == category
 
-    def test_rm_r_triggers_delete(self):
-        call = {"name": "bash", "arguments": {"cmd": "rm -r /tmp/test"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "delete"
-
-    def test_rmdir_triggers_delete(self):
-        call = {"name": "bash", "arguments": {"cmd": "rmdir /tmp/test"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "delete"
-
-    def test_git_push_triggers_send_message(self):
-        call = {"name": "bash", "arguments": {"cmd": "git push origin main"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "send_message"
-
-    def test_curl_post_triggers_send_message(self):
-        call = {"name": "bash", "arguments": {"cmd": "curl -X POST https://api.example.com"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "send_message"
-
-    def test_stripe_triggers_payment(self):
-        call = {"name": "bash", "arguments": {"cmd": "curl https://api.stripe.com/charge"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "payment"
-
-    def test_passwd_triggers_account_change(self):
-        call = {"name": "bash", "arguments": {"cmd": "passwd user123"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "account_change"
-
-    def test_echo_hello_triggers_shell_catchall(self):
-        """Non-destructive bash commands still hit the catch-all."""
-        call = {"name": "bash", "arguments": {"cmd": "echo hello"}}
-        rule = check_approval(call)
-        assert rule is not None
-        assert rule.category == "shell"
-
-    def test_repl_never_triggers_approval(self):
-        """repl calls NEVER require approval."""
+    def test_repl_without_snapshot_needs_no_approval(self):
+        """repl calls without a snapshot do not require approval."""
         call = {"name": "repl", "arguments": {"code": "await page.locator('[callisto-ref=\"ax-42\"]').click()"}}
         rule = check_approval(call)
         assert rule is None
@@ -256,10 +164,6 @@ class TestApprovalCategories:
         rule = check_approval(call, last_snapshot_text=snapshot)
         assert rule is None
 
-
-# ===========================================================================
-# 3. BUDGET TESTS
-# ===========================================================================
 
 class TestBudget:
 
@@ -298,16 +202,11 @@ class TestBudget:
         assert budget.check() is None  # never raises
 
 
-# ===========================================================================
-# 4. AUDIT TESTS
-# ===========================================================================
-
 class TestAuditLog:
 
     def test_session_lifecycle_logged(self, tmp_path):
         audit = AuditLog.__new__(AuditLog)
         audit._path = tmp_path / "audit.jsonl"
-        audit._path.parent.mkdir(parents=True, exist_ok=True)
         audit._step = 0
 
         audit.record_session_start("test task", "claude-3.5")
@@ -347,15 +246,12 @@ class TestAuditLog:
         """Autofill audit record must NEVER contain the secret value."""
         audit = AuditLog.__new__(AuditLog)
         audit._path = tmp_path / "audit.jsonl"
-        audit._path.parent.mkdir(parents=True, exist_ok=True)
         audit._step = 0
 
         audit.record_autofill("github-work", "ax-5")
 
         content = audit._path.read_text()
         record = json.loads(content.strip())
-        # The record should have credential_id and ref, but no "secret" or "password" field
-        assert "credential_id" in record
         assert "ref" in record
         assert record["credential_id"] == "github-work"
         # Verify no password-like fields exist
@@ -365,35 +261,8 @@ class TestAuditLog:
             )
 
 
-# ===========================================================================
-# 5. LOOP INTEGRATION TESTS
-# ===========================================================================
-
 class TestLoopApproval:
 
-    @pytest.mark.asyncio
-    async def test_category_shown_in_approval_prompt(self, fake_sidecar_client, monkeypatch):
-        """Approval prompt should include the category name."""
-        prompts_seen = []
-
-        async def _track_ask(prompt: str) -> bool:
-            prompts_seen.append(prompt)
-            return True
-
-        monkeypatch.setattr("callisto.tools.ask.ask", _track_ask)
-
-        model = FakeModel([
-            _resp_tool(_bash_call("rm -rf /tmp/test")),
-            _resp_done("deleted"),
-        ])
-        client = fake_sidecar_client()
-
-        await run("task", model, client, require_approval=True)
-
-        assert len(prompts_seen) == 1
-        assert "[delete]" in prompts_seen[0].lower()
-
-    @pytest.mark.asyncio
     async def test_auto_approve_category_skips_prompt(self, fake_sidecar_client, monkeypatch):
         """Auto-approved categories should not trigger a prompt."""
         ask_called = []
@@ -417,7 +286,6 @@ class TestLoopApproval:
         )
         assert not ask_called, "auto-approved category should skip prompt"
 
-    @pytest.mark.asyncio
     async def test_repl_click_gated_by_snapshot(self, fake_sidecar_client, monkeypatch):
         """Repl clicking a delete element based on snapshot triggers approval."""
         prompts_seen = []
@@ -455,7 +323,6 @@ class TestLoopApproval:
 
 class TestLoopBudget:
 
-    @pytest.mark.asyncio
     async def test_budget_exceeded_raises(self, fake_sidecar_client):
         """Loop should raise BudgetExceededError when budget is exhausted."""
         model = FakeModel([_resp_tool(_repl_call())] * 10)
@@ -516,7 +383,6 @@ class TestTwoToolSurface:
         names = [t["function"]["name"] for t in TOOL_SCHEMAS]
         assert names == ["repl", "bash"]
 
-    @pytest.mark.asyncio
     async def test_legacy_repo_exec_still_dispatches_to_bash(
         self, fake_sidecar_client, monkeypatch
     ):

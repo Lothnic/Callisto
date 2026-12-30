@@ -1,7 +1,7 @@
 //! Local persistent state for the Firefox tab relay (Unix hosts).
 use anyhow::{bail, Context, Result};
-use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::os::unix::process::CommandExt;
 use std::{
     fs::{self, File, OpenOptions},
@@ -9,7 +9,10 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
-use tokio::net::{TcpListener, UnixStream};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, UnixStream},
+};
 
 #[derive(Serialize, Deserialize)]
 pub struct Credentials {
@@ -44,7 +47,8 @@ pub fn lock(root: &Path) -> Result<Option<File>> {
         Err(e) => Err(e.into()),
     }
 }
-pub async fn listener(root: &Path) -> Result<(TcpListener, Credentials)> {
+/// Also returns whether the credentials were saved earlier, so that a browser may know them.
+pub async fn listener(root: &Path) -> Result<(TcpListener, Credentials, bool)> {
     let path = root.join("pairing.json");
     let previous = match fs::read(&path) {
         Ok(bytes) => Some(
@@ -64,14 +68,12 @@ pub async fn listener(root: &Path) -> Result<(TcpListener, Credentials)> {
         let listener = TcpListener::bind(("127.0.0.1", state.port))
             .await
             .context("Saved relay port is busy; refusing to change the browser pairing")?;
-        return Ok((listener, state));
+        return Ok((listener, state, true));
     }
     let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
     let state = Credentials {
         port: listener.local_addr()?.port(),
-        token: bytes.iter().map(|b| format!("{b:02x}")).collect(),
+        token: crate::trusted_input::nonce(),
     };
     let temp = root.join("pairing.tmp");
     // A crash before rename can leave this private temporary file behind.
@@ -89,9 +91,90 @@ pub async fn listener(root: &Path) -> Result<(TcpListener, Credentials)> {
     file.sync_all()?;
     fs::rename(temp, path)?;
     File::open(root)?.sync_all()?;
-    Ok((listener, state))
+    Ok((listener, state, false))
 }
-pub async fn connect(root: &Path) -> Result<UnixStream> {
+/// Orders runtimes: the crate version, then when the executable was written.
+/// Read it at startup, before an update can replace the file.
+pub type Build = [u64; 4];
+pub fn build() -> Build {
+    let part = |text: &str| text.parse().unwrap_or(0);
+    let written = std::env::current_exe()
+        .and_then(fs::metadata)
+        .and_then(|file| file.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_secs());
+    [
+        part(env!("CARGO_PKG_VERSION_MAJOR")),
+        part(env!("CARGO_PKG_VERSION_MINOR")),
+        part(env!("CARGO_PKG_VERSION_PATCH")),
+        written,
+    ]
+}
+
+/// Connects to the shared relay, starting it if needed. An older relay is replaced
+/// when no other session uses it; otherwise it stays, and the result says `true`.
+pub async fn connect(root: &Path, build: Build) -> Result<(UnixStream, bool)> {
+    let mut stream = open(root).await?;
+    match older_relay(&mut stream, build).await {
+        // Never leave a late reply on the connection that the host will use.
+        Err(_) => Ok((open(root).await?, false)),
+        Ok(None) => Ok((stream, false)),
+        Ok(Some(Usage::Shared)) => Ok((stream, true)),
+        Ok(Some(Usage::Idle)) => {
+            stop(&mut stream).await?;
+            // The lock is released a moment after the connection closes.
+            for _ in 0..100 {
+                if lock(root)?.is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            Ok((open(root).await?, false))
+        }
+    }
+}
+
+enum Usage {
+    Idle,
+    Shared,
+}
+async fn older_relay(stream: &mut UnixStream, build: Build) -> Result<Option<Usage>> {
+    stream
+        .write_all(b"{\"id\":0,\"method\":\"relay/status\"}\n")
+        .await?;
+    let mut line = String::new();
+    let mut reader = BufReader::new(stream);
+    let read = reader.read_line(&mut line);
+    tokio::time::timeout(std::time::Duration::from_secs(2), read).await??;
+    let reply: Value = serde_json::from_str(&line)?;
+    // Relays from before this request existed do not say who else uses them.
+    let Some(status) = reply.get("result") else {
+        return Ok(Some(Usage::Shared));
+    };
+    let running: Build = serde_json::from_value(status["build"].clone())?;
+    Ok((running < build).then(|| {
+        if status["clients"] == 1 {
+            Usage::Idle
+        } else {
+            Usage::Shared
+        }
+    }))
+}
+pub fn status(build: Build, clients: usize) -> Value {
+    json!({"build":build,"clients":clients})
+}
+
+/// Ends the relay and waits until it has closed the connection.
+pub async fn stop(stream: &mut UnixStream) -> Result<()> {
+    stream
+        .write_all(b"{\"id\":0,\"method\":\"relay/shutdown\"}\n")
+        .await?;
+    let _ = stream.read_u8().await;
+    Ok(())
+}
+
+async fn open(root: &Path) -> Result<UnixStream> {
     let socket = root.join("relay.sock");
     if let Ok(stream) = UnixStream::connect(&socket).await {
         return Ok(stream);
@@ -136,9 +219,11 @@ mod tests {
     #[tokio::test]
     async fn credentials_survive_restart_and_are_private() {
         let dir = tempfile::tempdir().unwrap();
-        let (socket, a) = listener(dir.path()).await.unwrap();
+        let (socket, a, saved) = listener(dir.path()).await.unwrap();
+        assert!(!saved);
         drop(socket);
-        let (_, b) = listener(dir.path()).await.unwrap();
+        let (_, b, saved) = listener(dir.path()).await.unwrap();
+        assert!(saved);
         assert_eq!(a.port, b.port);
         assert_eq!(a.token, b.token);
         assert_eq!(
@@ -149,6 +234,32 @@ mod tests {
                 & 0o777,
             0o600
         );
+    }
+    #[tokio::test]
+    async fn only_an_idle_older_relay_is_replaced() {
+        let ours = [0, 4, 0, 100];
+        for (reply, expected) in [
+            (json!({"result":status([0, 4, 0, 100], 1)}), "keep"),
+            (json!({"result":status([0, 4, 1, 50], 1)}), "keep"),
+            (json!({"result":status([0, 4, 0, 99], 1)}), "replace"),
+            (json!({"result":status([0, 3, 9, 200], 1)}), "replace"),
+            (json!({"result":status([0, 4, 0, 99], 2)}), "report"),
+            (json!({"error":{"code":-32601}}), "report"),
+        ] {
+            let (mut client, relay) = UnixStream::pair().unwrap();
+            let answer = reply.to_string() + "\n";
+            tokio::spawn(async move {
+                let mut relay = BufReader::new(relay);
+                relay.read_line(&mut String::new()).await.unwrap();
+                relay.write_all(answer.as_bytes()).await.unwrap();
+            });
+            let decision = match older_relay(&mut client, ours).await.unwrap() {
+                None => "keep",
+                Some(Usage::Idle) => "replace",
+                Some(Usage::Shared) => "report",
+            };
+            assert_eq!(decision, expected, "{reply}");
+        }
     }
     #[test]
     fn only_one_relay_owns_the_state() {

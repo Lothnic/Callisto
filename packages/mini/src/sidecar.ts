@@ -15,10 +15,6 @@
 import * as readline from 'node:readline'
 import { Mini, Page } from './index.js'
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 interface Request {
   id: string
   method: string
@@ -75,25 +71,13 @@ function safeSerialise(raw: unknown): { value: unknown; truncated: boolean } {
   return { value: JSON.parse(json), truncated: false }
 }
 
-// ---------------------------------------------------------------------------
-// State
-// ---------------------------------------------------------------------------
-
 let mini: Mini | null = null
 let page: Page | null = null
-
-// ---------------------------------------------------------------------------
-// Handlers
-// ---------------------------------------------------------------------------
 
 async function handleLaunch(
   params: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  if (mini) {
-    await mini.close()
-    mini = null
-    page = null
-  }
+  await handleClose()
   mini = await Mini.launch({
     headless: params.headless !== false,
     chromeFlags: Array.isArray(params.chromeFlags)
@@ -113,7 +97,6 @@ async function handleEval(params: Record<string, unknown>): Promise<Record<strin
     throw new Error('EvalError: params.code must be a string')
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const fn = new Function('page', `return (async () => { ${code} })()`)
 
   let timer: ReturnType<typeof setTimeout>
@@ -157,14 +140,9 @@ async function handleClose(): Promise<Record<string, unknown>> {
   return { ok: true }
 }
 
-// ---------------------------------------------------------------------------
-// Dispatch
-// ---------------------------------------------------------------------------
-
 const SUPPORTED_VERSION = 1
 
 async function dispatch(req: Request): Promise<Response> {
-  // Version check
   if (req.v !== undefined && req.v !== SUPPORTED_VERSION) {
     return {
       id: req.id,
@@ -195,12 +173,7 @@ async function dispatch(req: Request): Promise<Response> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stdio framing
-// ---------------------------------------------------------------------------
-
 function send(res: Response): void {
-  // process.stdout.write is synchronous on every call — no buffering issue.
   process.stdout.write(JSON.stringify(res) + '\n')
 }
 
@@ -232,10 +205,7 @@ rl.on('line', (line: string) => {
 rl.on('close', async () => {
   // stdin closed (EOF) — clean up and exit
   await pending
-  if (mini) {
-    try { await mini.close() } catch { /* best-effort */ }
-  }
-  page = null
+  await handleClose().catch(() => undefined)
   process.exit(0)
 })
 

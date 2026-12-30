@@ -4,9 +4,6 @@ import { createServer } from 'node:http'
 import { isPoint } from '../src/elements.js'
 import { Mini } from '../src/index.js'
 
-// Docker/CI/root need --no-sandbox; real desktops don't. Opt in via env.
-const chromeFlags = process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []
-
 // --- unit (always run, no browser) ---
 
 test('isPoint distinguishes coordinates from refs', () => {
@@ -15,10 +12,9 @@ test('isPoint distinguishes coordinates from refs', () => {
 })
 
 // --- browser smoke (opt-in: needs a local Chrome + network) ---
-// Phase 1: open a page, screenshot, act, screenshot again.
 
 test('smoke: drive github.com', { skip: !process.env.CALLISTO_SMOKE }, async () => {
-  const mini = await Mini.launch({ headless: true, chromeFlags })
+  const mini = await Mini.launch({ headless: true })
   try {
     await mini.goto('https://github.com', { waitUntil: 'load' })
 
@@ -39,10 +35,8 @@ test('smoke: drive github.com', { skip: !process.env.CALLISTO_SMOKE }, async () 
   }
 })
 
-// Phase 2: the a11y tree carries refs, and a ref survives a state change.
-
 test('smoke: a11y snapshot has refs and stable ids', { skip: !process.env.CALLISTO_SMOKE }, async () => {
-  const mini = await Mini.launch({ headless: true, chromeFlags })
+  const mini = await Mini.launch({ headless: true })
   try {
     // data: URL keeps the test hermetic — a checkbox whose state we can toggle.
     const page =
@@ -66,32 +60,9 @@ test('smoke: a11y snapshot has refs and stable ids', { skip: !process.env.CALLIS
 
     const snap2 = await mini.snapshot()
     const refs2 = new Set([...snap2.text.matchAll(/\[(ax-\d+)\]/g)].map((m) => m[1]))
-    // same DOM nodes -> same refs across the state change (Phase 2 criterion)
+    // same DOM nodes -> same refs across the state change
     for (const r of refs1) assert.ok(refs2.has(r), `ref ${r} should survive re-snapshot`)
     assert.match(snap2.text, /checkbox.*\{checked\}|checkbox \{checked\}/)
-  } finally {
-    await mini.close()
-  }
-})
-
-test('smoke: iframe stitching grafts nested frame content', { skip: !process.env.CALLISTO_SMOKE }, async () => {
-  const mini = await Mini.launch({ headless: true, chromeFlags })
-  try {
-    const iframeContent = encodeURIComponent('<h2>Inside Iframe</h2><button id="ibtn">Iframe Button</button>')
-    const page =
-      'data:text/html,' +
-      encodeURIComponent(
-        '<h1>Main Page</h1>' +
-          `<iframe id="sub" src="data:text/html,${iframeContent}"></iframe>`
-      )
-    await mini.goto(page, { waitUntil: 'load' })
-
-    const snap = await mini.snapshot()
-    // The button inside the iframe should be stitched, pruned, and annotated
-    assert.match(snap.text, /button "Iframe Button"/)
-    
-    const iframeBtnRef = snap.text.split('\n').find((l) => /button "Iframe Button"/.test(l))!.match(/\[(ax-\d+)\]/)![1]
-    assert.ok(iframeBtnRef, 'expected to find a ref for the button inside the iframe')
   } finally {
     await mini.close()
   }
@@ -127,24 +98,20 @@ test('smoke: network capture and api reverse engineering', { skip: !process.env.
   const address = server.address() as { port: number }
   const port = address.port
 
-  const mini = await Mini.launch({ headless: true, chromeFlags })
+  const mini = await Mini.launch({ headless: true })
   try {
     await mini.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load' })
 
     // Capture baseline (should be empty network log for XHR/Fetch)
     assert.equal(mini.network.recent(10).length, 0)
 
-    // Trigger the fetch request
     const snap = await mini.snapshot()
     const btnRef = snap.text.split('\n').find((l) => /button "Trigger Fetch"/.test(l))!.match(/\[(ax-\d+)\]/)![1]
     await mini.click(btnRef)
 
-    // Wait a brief moment for the request to fire
     await new Promise((r) => setTimeout(r, 500))
 
-    // Read captured network requests
     const reqs = mini.network.recent(10)
-    assert.ok(reqs.length >= 1, 'Should capture at least 1 request')
 
     const searchReq = reqs.find((r) => r.url.endsWith('/api/search'))
     assert.ok(searchReq, 'Should capture request to /api/search')

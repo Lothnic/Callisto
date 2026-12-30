@@ -1,7 +1,8 @@
 # Compact Firefox/Zen tools
 
-The Firefox/Zen runtime selects its interface per MCP client. OpenCode receives
-named tools automatically; other clients receive one `callisto` tool. Its arguments
+A Firefox/Zen runtime built from a checkout gives OpenCode named tools and other
+clients one `callisto` tool. The website installer's pinned version gives every
+client the `callisto` tool. Its arguments
 are `op` and an optional `args` object. The existing operations, browser sharing,
 optional permissions, input mode, cancellation and recovery checks are unchanged.
 The Chromium Mini interface is separate.
@@ -29,8 +30,9 @@ out of reports. Installing this runtime does not grant additional browser access
 Use refs from the latest snapshot. `run` supports dependent actions and explicit
 waits; it stops on the first failure and does not roll back earlier actions.
 `extract` returns structured rows. Entire plans are validated before the first
-action, and completed actions return compact page feedback. Legacy `_ref` and
-`_role` actions remain accepted. Use `wait_for` instead of repeated polling.
+action, and completed actions return compact page feedback. The website
+installer's pinned version accepts only the older names, such as `fill_ref` and
+`submit_ref`; newer versions accept both. Use `wait_for` instead of repeated polling.
 
 ## Discover one contract at a time
 
@@ -63,7 +65,8 @@ CALLISTO_TOOL_PROFILE=full node scripts/callisto.mjs zen
 
 Use the host's server environment settings to persist that choice. The default
 is `auto`: named tools for OpenCode, compact for other clients. `native` aliases
-`full`; unknown values fail explicitly. Full and compact clients can use
+`full`; unknown values fail explicitly. The installer's pinned version rejects
+`auto` and `native` and defaults to `compact`. Full and compact clients can use
 the same relay independently. Hosts using per-tool allowlists should retain
 `full` or account for `op` when authorizing the compact tool.
 
@@ -84,5 +87,3 @@ end-to-end usage still needs measured task trials. See the
 [Runtime improvements](native-runtime-improvements.md) describe focused snapshots,
 independent diff baselines, shorter safe refs, consistent action contracts,
 console/dialog capture, drag, viewport/screenshots, WebMCP and human demonstration.
-Comparative benchmarks remain approval-gated; schema size alone is not a token or
-cost result.

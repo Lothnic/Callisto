@@ -80,8 +80,7 @@ passkeys/OS dialogs or real personal media.
 
 Headful concurrent use has been verified only on Zen 1.14.9b in this environment.
 Firefox headless recovery checks pass, but the local Snap Firefox headful fixture
-failed at startup; Firefox concurrent use is not certified. The current alpha
-archive predates this source feature.
+failed at startup; Firefox concurrent use is not certified.
 
 Build the debug bridge and install the test prerequisites (Zen Flatpak,
 geckodriver, Xvfb, Openbox, xdotool, wmctrl and the existing Node/Python dependencies),

@@ -5,14 +5,12 @@ import os
 
 from .openai_compat import OpenAICompatibleModel
 
-_API_URL = "http://localhost:11434/v1/chat/completions"
 _DEFAULT_MODEL = "qwen2.5:0.5b"
 
 
 class OllamaModel(OpenAICompatibleModel):
     """Calls a local Ollama instance (default localhost:11434)."""
 
-    api_url = _API_URL
     default_model = _DEFAULT_MODEL
     api_key_env = None
     provider_name = "Ollama"

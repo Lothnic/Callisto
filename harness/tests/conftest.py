@@ -1,5 +1,20 @@
 import pytest
 
+from callisto.models import Response, ToolCall
+
+
+def _repl_call(code: str = "return 1", call_id: str = "c1") -> ToolCall:
+    return ToolCall(id=call_id, name="repl", arguments={"code": code})
+
+
+def _resp_tool(call: ToolCall) -> Response:
+    return Response(text=None, tool_calls=[call])
+
+
+def _resp_done(text: str = "Task complete.") -> Response:
+    return Response(text=text, tool_calls=[])
+
+
 @pytest.fixture
 def fake_sidecar_client():
     class FakeSidecarClient:
@@ -10,12 +25,10 @@ def fake_sidecar_client():
             self._raise = raise_on_call
             self.calls: list[tuple[str, dict]] = []
 
-        async def call(self, method: str, params: dict, **_kwargs) -> dict:
+        async def call(self, method: str, params: dict) -> dict:
             self.calls.append((method, params))
             if self._raise:
                 raise self._raise
-            if method == "eval":
-                return self._eval_result
-            return {"ok": True}
+            return self._eval_result
 
     return FakeSidecarClient

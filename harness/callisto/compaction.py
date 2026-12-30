@@ -1,7 +1,5 @@
 """compaction.py — keep conversation history within a token budget.
 
-Upgraded from Phase 3 stub (keep-last-N) to model-based summarisation.
-
 Key properties:
 - Triggered by token count (>80% of model context window), not turn count.
 - Old turns are summarised into a synthetic "progress so far" message.
@@ -13,7 +11,9 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Protocol
+from typing import Any
+
+from .models import ChatModel
 
 log = logging.getLogger(__name__)
 
@@ -28,16 +28,6 @@ SUMMARISE_PROMPT = (
 )
 
 
-class Summariser(Protocol):
-    """Anything with a chat() method (ChatModel satisfies this)."""
-
-    async def chat(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]],
-    ) -> dict[str, Any]: ...
-
-
 def estimate_tokens(messages: list[dict[str, Any]]) -> int:
     """Rough token count for a message list."""
     total_chars = sum(len(json.dumps(m)) for m in messages)
@@ -47,7 +37,7 @@ def estimate_tokens(messages: list[dict[str, Any]]) -> int:
 async def compact(
     messages: list[dict[str, Any]],
     token_budget: int = 80_000,
-    model: Summariser | None = None,
+    model: ChatModel | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """
     Trim `messages` so the total estimated token count fits within `token_budget`.
@@ -63,13 +53,7 @@ async def compact(
         compaction_info is None if no compaction was needed, or a dict:
         { "turns_dropped": int, "summary_used": bool, "token_savings": int }
 
-    Strategy:
-    1. If total tokens < 80% of budget → no compaction, return as-is.
-    2. If >80%:
-       a. Try to summarise old turns using the model.
-       b. If model fails, fall back to keep-last-N (Phase 3 behaviour).
-    3. System messages are always preserved.
-    4. Scratchpad is NOT affected — it grows independently.
+    System messages are always preserved.
     """
     current_tokens = estimate_tokens(messages)
     threshold = int(token_budget * 0.8)
@@ -85,26 +69,13 @@ async def compact(
     system_msgs = [m for m in messages if m.get("role") == "system"]
     turn_msgs = [m for m in messages if m.get("role") != "system"]
 
-    if not turn_msgs:
-        return messages, None
-
     # Group messages into atomic transactions so we never split assistant tool calls from tool results
     groups = []
-    current_group = []
     for msg in turn_msgs:
-        role = msg.get("role")
-        if role in ("user", "assistant"):
-            if current_group:
-                groups.append(current_group)
-            current_group = [msg]
-        elif role == "tool":
-            current_group.append(msg)
+        if msg.get("role") == "tool" and groups:
+            groups[-1].append(msg)
         else:
-            if current_group:
-                groups.append(current_group)
-            current_group = [msg]
-    if current_group:
-        groups.append(current_group)
+            groups.append([msg])
 
     # Determine how many turns to keep (fill budget from the end)
     system_tokens = estimate_tokens(system_msgs)
@@ -131,11 +102,9 @@ async def compact(
     if turns_dropped == 0:
         return messages, None
 
-    # Try model-based summarisation
     summary_msg: dict[str, Any] | None = None
-    summary_used = False
 
-    if model and dropped:
+    if model:
         try:
             summary_text = await _summarise_turns(dropped, model)
             summary_msg = {
@@ -147,7 +116,6 @@ async def compact(
                     f"Continue the task. Make a tool call for the next action."
                 ),
             }
-            summary_used = True
             log.info("compaction: summarised %d turns via model", turns_dropped)
         except Exception as exc:
             log.warning(
@@ -155,7 +123,6 @@ async def compact(
                 exc,
             )
 
-    # Assemble result
     result = list(system_msgs)
     if summary_msg:
         result.append(summary_msg)
@@ -173,14 +140,14 @@ async def compact(
 
     compaction_info = {
         "turns_dropped": turns_dropped,
-        "summary_used": summary_used,
+        "summary_used": summary_msg is not None,
         "token_savings": token_savings,
     }
 
     log.info(
         "compaction complete: dropped %d turns, saved %d tokens (%s)",
         turns_dropped, token_savings,
-        "summarised" if summary_used else "truncated",
+        "summarised" if summary_msg else "truncated",
     )
 
     return result, compaction_info
@@ -188,10 +155,9 @@ async def compact(
 
 async def _summarise_turns(
     turns: list[dict[str, Any]],
-    model: Summariser,
+    model: ChatModel,
 ) -> str:
     """Call the model to summarise dropped turns."""
-    # Format turns as readable text
     turn_text = []
     for i, msg in enumerate(turns):
         role = msg.get("role", "?")
@@ -209,8 +175,7 @@ async def _summarise_turns(
         [{"role": "user", "content": prompt}],
         [],  # no tools for summarisation
     )
-    # resp is a Response TypedDict with key 'text'
-    text = resp["text"] if isinstance(resp, dict) else getattr(resp, "text", None)
+    text = resp["text"]
     if not text:
         raise ValueError("Model returned empty summary")
     return text

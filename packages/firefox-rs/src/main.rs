@@ -18,7 +18,6 @@ use anyhow::{anyhow, bail, Result};
 use browser::{AttachOptions, BrowserKind, LaunchOptions};
 use engine::{Engine, TabInfo, Target};
 use serde_json::{json, Map, Value};
-use std::io::Write;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use snapshot::Snapshot;
@@ -90,7 +89,6 @@ impl State {
                 "isolated" => {
                     Engine::launch(LaunchOptions {
                         kind: self.kind,
-                        executable: None,
                         headless: self.headless,
                         viewport: self.viewport,
                     })
@@ -184,8 +182,6 @@ fn non_empty_env(key: &str) -> Option<String> {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
 }
-
-// --- tool catalog ---------------------------------------------------------
 
 fn tool_catalog() -> Value {
     json!([
@@ -401,8 +397,6 @@ fn tool_catalog() -> Value {
     ])
 }
 
-// --- argument helpers -----------------------------------------------------
-
 fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a Value> {
     args.get(key).filter(|value| !value.is_null())
 }
@@ -413,10 +407,6 @@ fn arg_string(args: &Value, key: &str) -> Option<String> {
 
 fn required_string(args: &Value, key: &str) -> Result<String> {
     arg_string(args, key).ok_or_else(|| anyhow!("missing required argument: {key}"))
-}
-
-fn arg_bool(args: &Value, key: &str, default: bool) -> bool {
-    arg(args, key).and_then(Value::as_bool).unwrap_or(default)
 }
 
 fn arg_usize(args: &Value, key: &str, default: usize) -> usize {
@@ -459,19 +449,17 @@ fn required_http_url(args: &Value) -> Result<String> {
     Ok(url)
 }
 
-// --- tool implementations -------------------------------------------------
-
 async fn call_tool(state: &mut State, name: &str, args: &Value) -> Result<Value> {
     match name {
         "callisto_capabilities" => Ok(json!({"schemaVersion":1,"backend":"firefox-bidi","mode":state.mode,"snapshot":"dom","sessionModel":"explicit-debug-context","input":{"click":"webdriver-bidi","keyboard":"webdriver-bidi","fill":"webdriver-bidi-keys","nativeKeyDefaults":true},"capabilities":{"trustedInput":true,"frames":"same-origin","openShadowRoots":true,"upload":false,"existingTabAdoption":true,"cancellation":false,"handoff":false,"run":false,"extract":false,"networkInspection":false,"trace":false,"extensionSharingControls":false},"connected":state.engine.as_ref().is_some_and(|e|!e.browser().bidi.is_closed()),"requiresExplicitDebugEndpoint":state.mode=="connected","requiresExplicitTab":state.mode=="connected"})),
         "callisto_navigate" => {
             let url = required_http_url(args)?;
             let engine = state.ensure_engine().await?;
-            engine.goto(&url, "domcontentloaded", 20_000).await?;
+            engine.goto(&url).await?;
             state.bounded_snapshot(false, 0, DEFAULT_MAX_CHARS).await
         }
         "callisto_snapshot" => {
-            let diff = arg_bool(args, "diff", false);
+            let diff = arg(args, "diff").and_then(Value::as_bool).unwrap_or(false);
             let offset = arg_usize(args, "offset", 0);
             let max_chars = arg_usize(args, "max_chars", DEFAULT_MAX_CHARS)
                 .clamp(MIN_TOOL_CHARS, MAX_TOOL_CHARS);
@@ -559,7 +547,7 @@ async fn call_tool(state: &mut State, name: &str, args: &Value) -> Result<Value>
         }
         "callisto_screenshot" => {
             let engine = state.ensure_engine().await?;
-            let data = engine.screenshot(false).await?;
+            let data = engine.screenshot().await?;
             Ok(json!({
                 "__image": true,
                 "data": data,
@@ -586,7 +574,7 @@ async fn run_batch_step(state: &mut State, step: &Value) -> Result<()> {
             state
                 .ensure_engine()
                 .await?
-                .goto(&url, "domcontentloaded", 20_000)
+                .goto(&url)
                 .await
         }
         "click_ref" => {
@@ -736,9 +724,6 @@ fn find_matches(text: &str, query: &str, max_matches: usize) -> Vec<Value> {
     let needle: Vec<char> = query.to_lowercase().chars().collect();
     let original: Vec<char> = text.chars().collect();
     let mut matches = Vec::new();
-    if needle.is_empty() {
-        return matches;
-    }
     let mut position = 0;
     while matches.len() < max_matches {
         if position + needle.len() > haystack.len() {
@@ -756,8 +741,6 @@ fn find_matches(text: &str, query: &str, max_matches: usize) -> Vec<Value> {
     }
     matches
 }
-
-// --- JSON-RPC -------------------------------------------------------------
 
 fn text_content(text: impl Into<String>) -> Value {
     json!({ "content": [{ "type": "text", "text": text.into() }] })
@@ -780,7 +763,7 @@ fn tool_success(value: Value) -> Value {
     }
     match value {
         Value::String(text) => text_content(text),
-        other => text_content(serde_json::to_string(&other).unwrap_or_default()),
+        other => text_content(other.to_string()),
     }
 }
 
@@ -794,20 +777,11 @@ fn tool_failure(error: impl std::fmt::Display) -> Value {
 async fn handle(state: &mut State, message: Value) -> Option<Value> {
     let id = message.get("id").cloned();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
-    let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+    let params = &message["params"];
 
     let response = |result: Value| -> Option<Value> {
         id.as_ref()
             .map(|id| json!({ "jsonrpc": "2.0", "id": id, "result": result }))
-    };
-    let error = |code: i64, message: String| -> Option<Value> {
-        id.as_ref().map(|id| {
-            json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": code, "message": message }
-            })
-        })
     };
 
     match method {
@@ -829,23 +803,16 @@ async fn handle(state: &mut State, message: Value) -> Option<Value> {
         "ping" => response(json!({})),
         "tools/list" => response(json!({ "tools": tool_catalog() })),
         "tools/call" => {
-            let name = params
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let args = params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let result = call_tool(state, &name, &args).await;
+            let name = params["name"].as_str().unwrap_or("");
+            let result = call_tool(state, name, &params["arguments"]).await;
             response(match result {
                 Ok(value) => tool_success(value),
                 Err(error) => tool_failure(error),
             })
         }
-        other if id.is_some() => error(-32601, format!("Method not found: {other}")),
-        _ => None,
+        other => id.as_ref().map(|id| {
+            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Method not found: {other}") } })
+        }),
     }
 }
 
@@ -884,11 +851,10 @@ async fn main() {
 }
 
 async fn write_message(stdout: &mut tokio::io::Stdout, message: &Value) -> std::io::Result<()> {
-    let mut text = serde_json::to_string(message).unwrap_or_else(|_| "{}".to_string());
+    let mut text = message.to_string();
     text.push('\n');
     stdout.write_all(text.as_bytes()).await?;
     stdout.flush().await?;
-    let _ = std::io::stdout().flush();
     Ok(())
 }
 

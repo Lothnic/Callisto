@@ -1,9 +1,12 @@
 # Future work
 
 Status: planning note, November 2026. This is not a release commitment. It
-records the benchmark strategy, the Firefox/Gecko compatibility assessment, the
-Rust feasibility review, and the Firefox implementation roadmap so the next
-steps can be scoped honestly.
+records the benchmark strategy, the Firefox/Gecko compatibility assessment and
+the Rust feasibility review.
+
+Firefox and Zen support was later built in Rust, in
+[`packages/firefox-rs`](packages/firefox-rs/README.md). Its extension bridge
+covers the "full connected lifecycle" that Part 2 calls a separate project.
 
 ## Part 1 — Benchmark strategy
 
@@ -181,90 +184,6 @@ match Chrome's native accessibility tree. Some nodes will be missing, some names
 will differ, and shadow DOM, canvas, and cross-origin frames need explicit
 handling.
 
-### Proposed architecture
-
-Introduce a backend interface rather than branching on browser type throughout
-the engine:
-
-```ts
-interface BrowserBackend {
-  launch(options): Promise<void>
-  attach(options): Promise<void>
-  goto(url, options): Promise<void>
-  reload(): Promise<void>
-  goBack(): Promise<void>
-  goForward(): Promise<void>
-  snapshot(options): Promise<Snapshot>
-  click(target): Promise<void>
-  fill(target, value): Promise<void>
-  press(key): Promise<void>
-  scroll(dx, dy): Promise<void>
-  hover(target): Promise<void>
-  drag(from, to): Promise<void>
-  screenshot(options): Promise<Buffer>
-  close(): Promise<void>
-}
-```
-
-- Keep the existing CDP backend unchanged for Chromium.
-- Add a BiDi backend that speaks the WebDriver BiDi WebSocket protocol directly.
-  A direct client avoids a Selenium/geckodriver dependency and keeps the runtime
-  lean; Selenium is a reasonable fallback for the first spike.
-- Normalize the BiDi snapshot into Callisto's existing snapshot node shape and
-  keep `ax-N` refs. Reuse Mozilla's DOM walker logic with attribution.
-- Add `CALLISTO_BROWSER=auto|chromium|firefox|zen|librewolf|waterfox|floorp` and
-  `FIREFOX_PATH`, `ZEN_PATH`, and similar overrides.
-- Launch with a dedicated profile and `--remote-debugging-port=0`; read the
-  assigned port from stderr. Use `--headless` when requested.
-- For attach mode, require the browser to be started with
-  `--remote-debugging-port` and use a dedicated profile where possible.
-
-Do not reuse the Chromium MV3 extension for Firefox. A Firefox connected mode
-would need a WebExtension port plus native messaging or a relay, and should be a
-separate milestone.
-
-### Launch recommendation
-
-Launch with both engines, but scope the claim:
-
-- **Chromium:** isolated and connected modes, as today.
-- **Firefox and Zen:** isolated owned-browser mode, marked experimental.
-- **Other Gecko forks:** tested matrix entries where they pass; no blanket
-  promise.
-- **Firefox connected mode:** post-launch work, not a launch gate.
-
-This is the best balance between community value and honesty. It gives Zen users
-a working path without pretending Callisto has browse's full connected lifecycle
-on Gecko.
-
-### Milestones
-
-The phases in [Part 4](#part-4--firefox-implementation-roadmap) expand this
-summary into deliverables and acceptance criteria.
-
-0. **Spike (2–4 days).** Launch stock Firefox, open a BiDi session, navigate,
-   capture a DOM-derived snapshot on 10 fixtures, click and fill. Compare snapshot
-   quality and actionability against the CDP backend.
-1. **Backend abstraction and isolated BiDi (1–2 weeks).** Add the backend
-   interface, BiDi transport, snapshot normalization, ref lifecycle, and tests.
-2. **Zen and fork matrix (3–5 days).** Test Firefox, Zen, LibreWolf, Waterfox, and
-   Floorp with explicit paths and dedicated profiles. Document what actually
-   passed.
-3. **Packaging and docs.** Installer flags, environment variables, support matrix,
-   security notes, and limitations.
-4. **Benchmark.** Run the WebArena-Verified comparison after the engine is stable
-   enough to measure.
-5. **Firefox connected mode (separate project).** Only after isolated mode is
-   reliable and users ask for takeover/handoff.
-
-### Non-goals for the first Firefox release
-
-- No claim of Playwright parity.
-- No claim of Chrome-level accessibility-tree fidelity.
-- No toolbar take-back or human handoff on Firefox.
-- No Tor Browser or Mullvad Browser support promise.
-- No automatic adoption of the user's daily profile.
-
 ## Part 3 — Rust feasibility
 
 ### The "about 50% faster than browse" claim
@@ -393,116 +312,6 @@ Revisit the full rewrite only if a measured trigger is hit:
 - or the Rust Firefox BiDi ecosystem reaches parity with the TypeScript one.
 
 Until then, a Rust port is an optimization in search of a bottleneck.
-
-## Part 4 — Firefox implementation roadmap
-
-This expands the milestones in Part 2 into a sequenced plan with acceptance
-criteria. It assumes the TypeScript runtime and the backend seam described
-above.
-
-### Phase 0 — Transport spike (2–4 days)
-
-Goal: prove that a stock Firefox can be driven end to end without Selenium.
-
-- Launch Firefox with a dedicated temporary profile and `--remote-debugging-port=0`.
-- Read the assigned port from stderr and open a raw BiDi WebSocket.
-- Implement `session.new`, `browsingContext.navigate`, `script.evaluate`.
-- Capture a DOM-derived snapshot on 10 existing local fixtures.
-- Click and fill one control.
-
-**Acceptance:** navigation, snapshot, click, and fill work on all 10 fixtures
-without geckodriver. Snapshot output is reviewed against the CDP tree.
-
-**Risk:** port discovery and profile locking differ across forks. Record exactly
-which binary and version worked.
-
-### Phase 1 — Backend seam (3–5 days)
-
-Goal: separate Chromium from the engine without behavior change.
-
-- Introduce the `BrowserBackend` interface from Part 2.
-- Wrap the existing CDP client as `CdpBackend` with no logic changes.
-- Route `packages/mini/src/index.ts` through the interface.
-- Keep all current tests passing against `CdpBackend`.
-
-**Acceptance:** the full existing test suite passes unchanged; the CDP path has
-no measurable regression.
-
-### Phase 2 — BiDi backend and snapshots (1–2 weeks)
-
-Goal: a Firefox snapshot good enough to act on.
-
-- Add `BidiBackend` over a raw WebSocket, avoiding a Selenium dependency.
-- Port the DOM walker: ARIA roles, implicit roles, accessible names, values,
-  states, visibility, depth and node caps.
-- Normalize into Callisto's existing snapshot node shape.
-- Preserve `ax-N` refs and document-change retirement in `ax-refs.ts`.
-- Handle same-origin iframes; fail closed on cross-origin frames.
-
-**Acceptance:** snapshot parity on the fixture set; refs resolve to the correct
-elements; navigation invalidates refs; no unbounded tree on large pages.
-
-**Risk:** this is the hard phase. Chrome's native accessibility tree and a
-DOM-derived tree will differ. Budget for missing nodes and name mismatches.
-
-### Phase 3 — Actions and actionability (1 week)
-
-Goal: the action layer behaves like Chromium.
-
-- Map click, fill, press, scroll, hover, and drag to BiDi input commands.
-- Implement actionability: visible, stable, enabled, receives events.
-- Use `input.setFiles` for uploads.
-- Add explicit timeouts and clear failure messages.
-
-**Acceptance:** the actionability fixtures pass at parity with Chromium, with
-documented exceptions for transformed iframes and drag-and-drop.
-
-### Phase 4 — Fork matrix (3–5 days)
-
-Goal: know what actually works, not what is claimed.
-
-- Test Firefox, Zen, LibreWolf, Waterfox, and Floorp with explicit paths.
-- Use a dedicated profile per run; never the daily profile.
-- Record version, launch flags, pass/fail, and failure reason for each.
-- Publish the matrix; list unsupported targets explicitly.
-
-**Acceptance:** a committed matrix with reproducible commands. Mullvad and Tor
-are listed as unsupported unless they pass.
-
-### Phase 5 — Packaging and docs (2–3 days)
-
-- Add `CALLISTO_BROWSER=auto|chromium|firefox|zen|librewolf|waterfox|floorp`.
-- Add `FIREFOX_PATH`, `ZEN_PATH`, and similar overrides.
-- Document dedicated-profile and Remote Agent security requirements.
-- Mark Firefox support experimental in the README, site, and installer.
-- Keep the Chromium install path unchanged.
-
-**Acceptance:** a new user can install, select Firefox, and run a first action
-using only the docs.
-
-### Phase 6 — Benchmark (after stability)
-
-- Run the WebArena-Verified subset from Part 1.
-- Compare Chromium and Firefox arms separately; do not blend them.
-- Publish snapshot fidelity and actionability gaps alongside task success.
-
-**Acceptance:** a reproducible report with raw data and stated exclusions.
-
-### Phase 7 — Firefox connected mode (post-launch)
-
-Separate project, gated on demand.
-
-- Build a Firefox WebExtension plus native messaging or a relay.
-- Support toolbar take-back, handoff, and attach to a running browser.
-- Reuse the consent and allowlist model, not the Chromium extension.
-
-**Acceptance:** takeover and handoff work on a real authenticated workflow.
-
-### Launch gate
-
-Firefox ships at launch only if Phases 0–5 pass. If Phase 2 does not reach
-acceptable snapshot fidelity, ship Chromium-only and publish the Firefox plan
-and spike results instead of a broken promise.
 
 ## Sources
 

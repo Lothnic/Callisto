@@ -5,7 +5,6 @@ import os
 
 from .openai_compat import OpenAICompatibleModel
 
-_API_URL = "https://api.siliconflow.com/v1/chat/completions"
 _DEFAULT_MODEL = "tencent/Hy3"
 
 # Prefer SILICONFLOW_KEY (repo convention); accept common aliases.
@@ -33,7 +32,7 @@ class SiliconFlowModel(OpenAICompatibleModel):
     Reads SILICONFLOW_KEY (or SILICONFLOW_API_KEY / SILICONFLOW_API) from the environment.
     """
 
-    api_url = _API_URL
+    api_url = "https://api.siliconflow.com/v1/chat/completions"
     default_model = _DEFAULT_MODEL
     api_key_env = "SILICONFLOW_KEY"
     provider_name = "SiliconFlow"

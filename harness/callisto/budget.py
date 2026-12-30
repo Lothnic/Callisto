@@ -1,13 +1,11 @@
 """budget.py — per-task cost and turn tracking.
 
-Prevents runaway agents from burning real money. 30 lines of code,
-saves users from surprise bills.
+Prevents runaway agents from burning real money.
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -66,21 +64,18 @@ class BudgetTracker:
         Raises:
             BudgetExceededError if cost or turns exceed the limit.
         """
-        # Turn limit
         if self.max_turns > 0 and self.total_turns >= self.max_turns:
             raise BudgetExceededError(
                 f"Turn limit exceeded: {self.total_turns}/{self.max_turns} turns "
                 f"(${self.total_cost:.4f} spent)"
             )
 
-        # Cost limit
         if self.max_cost > 0 and self.total_cost >= self.max_cost:
             raise BudgetExceededError(
                 f"Cost limit exceeded: ${self.total_cost:.4f}/${self.max_cost:.2f} "
                 f"({self.total_turns} turns)"
             )
 
-        # 50% warning (once)
         if self.max_cost > 0 and not self._warned_50:
             pct = (self.total_cost / self.max_cost) * 100
             if pct >= 50:
@@ -109,14 +104,3 @@ class BudgetTracker:
         if self.max_cost <= 0:
             return 0.0
         return (self.total_cost / self.max_cost) * 100
-
-    def summary(self) -> dict[str, Any]:
-        """Return a dict summary for audit logging."""
-        return {
-            "total_cost": round(self.total_cost, 4),
-            "total_turns": self.total_turns,
-            "total_input_tokens": self.total_input_tokens,
-            "total_output_tokens": self.total_output_tokens,
-            "max_cost": self.max_cost,
-            "max_turns": self.max_turns,
-        }

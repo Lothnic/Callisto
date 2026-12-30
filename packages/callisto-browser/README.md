@@ -18,7 +18,7 @@ who never open a CLI.
 
 ## What lives here
 
-- Branding (Callisto name / version)
+- Branding (Callisto name)
 - Callisto-only Chromium patches (planned viewport/focus; stealth notes)
 - Sync + Linux build wrappers around the BrowserOS build CLI
 - Docs: stealth strategy, ports, upstream pin
@@ -67,24 +67,14 @@ export CHROME_PATH="$CALLISTO_BROWSER_PATH"
 
 Mini resolves, in order:
 
-1. `CALLISTO_BROWSER_PATH`
-2. `CHROME_PATH`
+1. `CHROME_PATH`
+2. `CALLISTO_BROWSER_PATH`
 3. Bundled `packages/mini/browseros/browseros` (legacy)
 
 ## License boundary
 
 - **This package + produced browser binaries:** AGPL-3.0 (see `LICENSE`, `NOTICE`).
 - **`packages/mini`, `harness/`, `eval/`:** remain MIT — keep AGPL sources out of them.
-
-## Status
-
-| Milestone | State |
-|-----------|--------|
-| RFC 0006 | Accepted |
-| Scaffold + sync/build scripts | **Done** |
-| First branded Linux binary | Operator-driven (needs Chromium src) |
-| Agent viewport / focus patches | Planned (`features.yaml`) |
-| Side panel product UI | Planned (extension + host) |
 
 ## Docs
 

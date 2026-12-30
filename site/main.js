@@ -1,13 +1,11 @@
 /* ============================================================
    Callisto — interaction layer
-   Ticker pacing · walkthrough transport · stepper · copy buttons
    ============================================================ */
 (() => {
   'use strict';
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const prefersReduced = () => motionQuery.matches;
-  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
   /* ----------------------------------------------------------
      Ticker — derive duration from the real strip width so the
@@ -40,7 +38,7 @@
     const playBtn = root.querySelector('[data-play]');
     const prevBtn = root.querySelector('[data-prev]');
     const nextBtn = root.querySelector('[data-next]');
-    const total = Math.max(copies.length, scenes.length, 1);
+    const total = copies.length;
     const STEP_MS = 4600;
 
     let step = 0;
@@ -80,7 +78,7 @@
       });
 
       reveals.forEach((node) => {
-        const at = Number(node.dataset.reveal || 0);
+        const at = Number(node.dataset.reveal);
         node.classList.toggle('is-visible', at <= step);
       });
 
@@ -108,7 +106,7 @@
     markers.forEach((marker) => {
       marker.addEventListener('click', () => {
         stop();
-        render(Number(marker.dataset.go || 0));
+        render(Number(marker.dataset.go));
       });
     });
 
@@ -145,16 +143,13 @@
     });
 
     render(0, { scroll: false });
-    setPlaying(false);
 
     // Kick off only once the walkthrough is actually on screen.
     if ('IntersectionObserver' in window && !prefersReduced()) {
-      let started = false;
       const observer = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
-            if (entry.isIntersecting && !started) {
-              started = true;
+            if (entry.isIntersecting) {
               play();
               observer.disconnect();
             }
@@ -185,7 +180,7 @@
     let paused = false;
 
     function activate(index) {
-      current = ((index % steps.length) + steps.length) % steps.length;
+      current = index % steps.length;
 
       steps.forEach((step, i) => {
         const on = i === current;
@@ -209,7 +204,6 @@
       timer = null;
       if (!inView || paused || prefersReduced()) return;
       timer = window.setInterval(() => {
-        if (paused || !inView) return;
         activate(current + 1);
       }, DURATION);
     }
@@ -274,9 +268,6 @@
     }
   }
 
-  /* ----------------------------------------------------------
-     Copy buttons — clipboard with a legacy fallback.
-     ---------------------------------------------------------- */
   function initSetupGuide() {
     const root = document.querySelector('[data-setup-guide]');
     if (!root) return;
@@ -295,7 +286,6 @@
 
     function updateInstructions() {
       const backend = browserSelect.value, host = hostSelect.value;
-      if (!browsers[backend] || !hosts[host]) return;
       const browser = browsers[backend], agent = hosts[host];
       const command = `curl -fsSL https://callisto.lothnic.dev/install.sh | bash -s -- --backend ${backend}${host === 'manual' ? '' : ` --host ${host}`}`;
       setCopy('#setup-command', '#setup-command-copy', command);
@@ -311,7 +301,6 @@
     }
 
     function showStep(index, focus = false) {
-      if (!Number.isInteger(index) || index < 0 || index >= panels.length) return;
       panels.forEach((panel, i) => { panel.hidden = i !== index; });
       links.forEach((link, i) => {
         if (i === index) link.setAttribute('aria-current', 'step');
@@ -327,7 +316,7 @@
 
     root.addEventListener('click', event => {
       const link = event.target.closest('[data-setup-go]');
-      if (!link || !root.contains(link)) return;
+      if (!link) return;
       event.preventDefault();
       showStep(Number(link.dataset.setupGo), true);
     });
@@ -375,7 +364,7 @@
     buttons.forEach((button) => {
       const label = button.textContent;
       button.addEventListener('click', async () => {
-        const ok = await write(button.dataset.copy || '');
+        const ok = await write(button.dataset.copy);
         button.textContent = ok ? 'Copied' : 'Select';
         button.classList.toggle('copied', ok);
         if (!ok) {
@@ -424,7 +413,7 @@
     function point(x, row, time) {
       const depth = row / 19;
       const baseline = height * (.37 + depth * .55);
-      const envelope = Math.sin(Math.PI * Math.min(1, Math.max(0, depth))) * .8 + .2;
+      const envelope = Math.sin(Math.PI * depth) * .8 + .2;
       const wave = Math.sin(x * 6.3 + depth * 4.3 - time * .38)
         + .45 * Math.sin(x * 11 - depth * 3 + time * .22);
       return [x * width, baseline + wave * height * .13 * envelope];
@@ -499,16 +488,5 @@
     boot();
   }
 
-  let resizeFrame = 0;
-  window.addEventListener('resize', () => {
-    if (resizeFrame) return;
-    resizeFrame = window.requestAnimationFrame(() => {
-      resizeFrame = 0;
-      paceTicker();
-    });
-  });
-
-  motionQuery.addEventListener?.('change', () => {
-    paceTicker();
-  });
+  window.addEventListener('resize', paceTicker);
 })();

@@ -15,7 +15,7 @@ The extension manifest declares website content/activity, browsing activity,
 bookmarks, authentication information and search terms for Firefox's built-in
 data consent. This requires Firefox/Zen based on Firefox 140 or later. Optional
 browser API permissions and explicit tab sharing still control access at runtime.
-Source 0.3.0 also offers [Full browser control](full-browser-control.md): the
+Version 0.3.0 also offers [Full browser control](full-browser-control.md): the
 user grants paired agents access across website tabs without a Share gesture
 for each page. It can change browser focus, show hidden tabs and transfer a
 tab from another agent session. The mode turns off on Stop or connection loss;
@@ -42,6 +42,4 @@ Optional API replay uses the shared document's session for explicit same-origin
 GET/HEAD requests. It accepts no custom credential/header overrides, refuses
 redirects and returns bounded, heuristically redacted JSON. Cookies stay in the
 browser. Network capture and OpenAPI drafts can still contain private application
-field names and paths. Failed/interrupted trace inspection preserves real
-artifacts and explicitly reports missing evidence; it never fills gaps with
-invented screenshots or network events.
+field names and paths.

@@ -4,8 +4,7 @@
     "servers": {
       "callisto": {
         "type": "local",
-        "command": ["node", "packages/mini/dist/mcp.js"],
-        "protocol": "auto"
+        "command": ["node", "packages/mini/dist/mcp.js"]
       },
       "zen": {
         "type": "local",

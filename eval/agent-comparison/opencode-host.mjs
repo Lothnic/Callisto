@@ -14,8 +14,6 @@ import {createHash} from 'node:crypto';
 
 export const OPENCODE_MODEL=process.env.BENCH_OPENCODE_MODEL||'opencode/deepseek-v4.1-flash-free';
 export const OPENCODE_VARIANT=process.env.BENCH_OPENCODE_VARIANT||'high';
-export const OPENCODE_PROVIDER=OPENCODE_MODEL.split('/')[0];
-export const OPENCODE_MODEL_ID=OPENCODE_MODEL.split('/').slice(1).join('/');
 
 const proxy=resolve('eval/agent-comparison/host-mcp-proxy.mjs');
 const digest=data=>createHash('sha256').update(data).digest('hex');
@@ -141,15 +139,7 @@ export function finalText(events){
 }
 
 export function toolUses(events){
- return events.filter(e=>e.type==='tool_use'&&e.part?.type==='tool').map(e=>({
-  id:e.part.id,
-  name:e.part.tool,
-  input:e.part.state?.input,
-  status:e.part.state?.status,
-  output:e.part.state?.output,
-  error:e.part.state?.error,
-  executed:e.part.executed,
- }));
+ return events.filter(e=>e.type==='tool_use'&&e.part?.type==='tool').map(e=>e.part.tool);
 }
 
 export function providerError(events){
@@ -168,13 +158,6 @@ export function infrastructureReason(events){
  return null;
 }
 
-function requestedModel(model,variant){
- return {provider:model.split('/')[0],model_id:model.split('/').slice(1).join('/'),variant};
-}
-function modelMatches(requested,actual){
- return actual?.providerID===requested.provider&&actual?.id===requested.model_id&&(requested.variant?actual?.variant===requested.variant:true);
-}
-
 async function exportSession({environment,cwd,sessionID,model,variant}){
  if(!sessionID)return null;
  const result=await new Promise(resolve=>{
@@ -190,7 +173,7 @@ async function exportSession({environment,cwd,sessionID,model,variant}){
  return {
   session_id:info.id,
   model:info.model??null,
-  model_matches:modelMatches(requestedModel(model,variant),info.model),
+  model_matches:`${info.model?.providerID}/${info.model?.id}`===model&&info.model?.variant===variant,
   outcome:info.outcome??null,
   tokens:info.tokens??null,
   cost_usd:info.cost??null,
@@ -220,10 +203,7 @@ export async function runOpenCodeHost({cwd,socket,model=OPENCODE_MODEL,variant=O
  const sessionID=events.find(e=>e.sessionID)?.sessionID??null;
  const session=await exportSession({environment,cwd,sessionID,model,variant}).catch(error=>({error:error.message}));
  const provider=infrastructureReason(events);
- const forbidden=(()=>{
-  const allowed=`${serverName}_${toolName}`;
-  return toolUses(events).filter(tool=>tool.name!==allowed).map(tool=>tool.name);
- })();
+ const forbidden=toolUses(events).filter(name=>name!==`${serverName}_${toolName}`);
  const modelVerified=session?.model_matches===true;
  const infrastructure=Boolean(provider)||forbidden.length>0||!timedOut&&(!modelVerified||Boolean(error)||code!==0);
  const result={

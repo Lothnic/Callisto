@@ -25,7 +25,7 @@ async function trial(engine, name, run) {
 }
 const assert = (v, message) => { if (!v) throw new Error(message) }
 try {
-  mini = await Mini.launch({ headless: true, chromePath, chromeFlags: args })
+  mini = await Mini.launch({ headless: true, chromePath })
   const cp = new Page(mini)
   browser = await chromium.launch({ executablePath: chromePath, headless: true, args })
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })

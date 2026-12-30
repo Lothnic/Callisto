@@ -51,7 +51,7 @@ test('browser: click waits for submitted document before the next snapshot', {sk
 })
 
 test('browser: repeated Enter presses release navigation listeners', { skip: !enabled }, async () => {
-  const mini = await Mini.launch({headless:true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []})
+  const mini = await Mini.launch({headless:true})
   try {
     await mini.goto('data:text/html,<input autofocus>')
     const cdp = (mini as unknown as {session: {cdp: EventEmitter}}).session.cdp
@@ -69,7 +69,7 @@ test('browser: Enter navigation updates the page after a form submission', { ski
       '<title>Before submit</title><form action="/next"><input name="query" autofocus></form>')
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  const mini = await Mini.launch({headless:true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []})
+  const mini = await Mini.launch({headless:true})
   try {
     await mini.goto(`http://127.0.0.1:${(server.address() as {port: number}).port}/`)
     await mini.evaluate(() => document.querySelector('input')?.focus())
@@ -85,7 +85,7 @@ test('browser: Enter navigation updates the page after a form submission', { ski
 })
 
 test('browser: a covered drag destination fails before pressing the mouse', { skip: !enabled }, async () => {
-  const mini = await Mini.launch({headless:true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []})
+  const mini = await Mini.launch({headless:true})
   try {
     const html = `<button id="source">Source</button>
       <span style="position:relative;display:inline-block"><button>Destination</button>
@@ -102,7 +102,7 @@ test('browser: a covered drag destination fails before pressing the mouse', { sk
 })
 
 test('browser: waits for enabled, uncovered and stable targets; fails safely otherwise', { skip: !enabled }, async () => {
-  const mini = await Mini.launch({headless:true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []})
+  const mini = await Mini.launch({headless:true})
   const page = new Page(mini)
   try {
     const html = `<style>
@@ -149,7 +149,7 @@ test('browser: clicks a same-origin iframe target and refuses a covered frame', 
     else res.end('<style>iframe{margin:30px;border:4px solid;display:block} #cover{position:absolute;left:30px;top:30px;width:400px;height:200px;background:gray;z-index:2}</style><iframe src="/child" width="350" height="130"></iframe>')
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  const mini = await Mini.launch({headless:true,chromeFlags:process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []})
+  const mini = await Mini.launch({headless:true})
   try {
     const port = (server.address() as {port:number}).port
     await mini.goto(`http://127.0.0.1:${port}/`)

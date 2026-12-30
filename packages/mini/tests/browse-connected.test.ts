@@ -173,12 +173,10 @@ test('closing a connected session leaves another session and its tab intact', { 
   const transport = new StdioClientTransport({command:'browse',args:['mcp'],stderr:'pipe'})
   transport.stderr?.on('data', () => {})
   let mini: Mini | undefined
-  let sentinelCreated = false
   try {
     await control.connect(transport)
     const created = await control.callTool({name:'session_new',arguments:{id,allowedOrigins:[origin]}})
     assert.notEqual(created.isError, true)
-    sentinelCreated = true
     const first = await control.callTool({name:'execute',arguments:{session:id,code:`await page.goto(${JSON.stringify(origin)}); return await page.title()`}})
     assert.equal((first.structuredContent as {value?: unknown})?.value, 'Sentinel fixture')
     mini = await Mini.connectBrowse({allowedOrigins:[origin]})
@@ -190,7 +188,7 @@ test('closing a connected session leaves another session and its tab intact', { 
     assert.equal((after.structuredContent as {value?: unknown})?.value, 'Sentinel fixture')
   } finally {
     await mini?.close()
-    if (sentinelCreated) await control.callTool({name:'session_delete',arguments:{id}}).catch(() => undefined)
+    await control.callTool({name:'session_delete',arguments:{id}}).catch(() => undefined)
     await control.close()
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
@@ -289,7 +287,6 @@ test('disconnecting the MCP host cancels handoff and cleans up its session', { s
     const deadline = Date.now() + 5000
     while ((await sessionIds()).includes(ownedId) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
     assert.equal((await sessionIds()).includes(ownedId), false, 'host disconnect must promptly remove its session')
-    ownedId = undefined
   } finally {
     await client.close().catch(() => undefined)
     if (ownedId) await control.callTool({name:'session_delete',arguments:{id:ownedId}}).catch(() => undefined)

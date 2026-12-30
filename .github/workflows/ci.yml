@@ -24,7 +24,7 @@ jobs:
       - run: npm --prefix packages/mini run build
       - name: Browser and installer contracts
         timeout-minutes: 3
-        run: node --test packages/firefox-rs/tests/extension-background.test.cjs packages/firefox-rs/tests/extension-network.test.cjs scripts/launcher.test.mjs scripts/install-release.test.mjs scripts/site-install.test.mjs scripts/doctor.test.mjs scripts/compact-tools.test.mjs eval/agent-comparison/host-session.test.mjs eval/agent-comparison/real-world-tasks.test.mjs eval/agent-comparison/real-world-settings.test.mjs eval/agent-comparison/browse-extension.test.mjs eval/agent-comparison/browse-fixture.test.mjs eval/agent-comparison/account-fixture.test.mjs eval/agent-comparison/step5-redact.test.mjs
+        run: node --test packages/firefox-rs/tests/extension-background.test.cjs packages/firefox-rs/tests/extension-network.test.cjs packages/firefox-rs/tests/relay-handover.test.mjs scripts/launcher.test.mjs scripts/install-release.test.mjs scripts/site-install.test.mjs scripts/doctor.test.mjs scripts/compact-tools.test.mjs eval/agent-comparison/host-session.test.mjs eval/agent-comparison/real-world-tasks.test.mjs eval/agent-comparison/real-world-settings.test.mjs eval/agent-comparison/browse-extension.test.mjs eval/agent-comparison/browse-fixture.test.mjs eval/agent-comparison/account-fixture.test.mjs eval/agent-comparison/step5-redact.test.mjs
       - name: DOM bridge tests in runner Chrome
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome)"
@@ -57,6 +57,9 @@ jobs:
           node eval/agent-comparison/fixture-activation.mjs
           node eval/agent-comparison/full-browser-control.mjs
           node packages/firefox-rs/tests/native-improvements.mjs
+          # The test compares with the source of the add-on that is published.
+          git fetch --depth=1 origin dca1195af6553088fbd3910cd4fdded5da64cf2d
+          node packages/firefox-rs/tests/published-extension.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -117,7 +120,6 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: harness/pyproject.toml
-      - run: python -m pip install --upgrade pip
       - run: pip install -e ".[dev]"
       - run: ruff check callisto tests
       - run: pytest
@@ -135,7 +137,6 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: eval/pyproject.toml
-      - run: python -m pip install --upgrade pip
       - run: pip install -e ".[dev]"
       - run: ruff check callisto_eval tests
       - run: pytest

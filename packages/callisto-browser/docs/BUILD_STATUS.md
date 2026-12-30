@@ -8,7 +8,6 @@ Last successful Linux build: **2026-07-09** (mayank host).
 |------|-------------|
 | Chromium pin | 148.0.7778.97 |
 | Upstream product | BrowserOS 0.47.9 (pipeline version) |
-| Callisto package version | 0.1.0.0 (`CALLISTO_BROWSER_VERSION`) |
 | Binary | `$CHROMIUM_SRC/out/Default_browseros_x64/browseros` |
 | ChromeDriver | `…/chromedriver` |
 | `.deb` | `.work/browseros/releases/0.47.9/BrowserOS_v0.47.9_amd64.deb` (~200 MB) |

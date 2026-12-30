@@ -2,7 +2,7 @@
 //! directly to a URL-selected tab, and never fall back to synthetic events.
 use crate::{
     bidi::{remote_to_json, Bidi},
-    keys, Bridge,
+    keys, Bridge, TimedOut,
 };
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -71,7 +71,7 @@ pub struct Controller {
     epoch: AtomicU64,
 }
 
-fn nonce() -> String {
+pub fn nonce() -> String {
     use rand::RngCore;
     let mut bytes = [0u8; 32];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
@@ -115,9 +115,6 @@ impl Controller {
             .map(str::to_owned)
             .or_else(|| previous.as_ref().map(|p| p.endpoint.clone()))
             .context("Enable trusted input with an explicit endpoint first")?;
-        if endpoint.len() > 2048 {
-            bail!("BiDi endpoint is too long");
-        }
         let uri = endpoint_uri(&endpoint)?;
         if let Some(previous) = &previous {
             if previous.endpoint != endpoint {
@@ -157,24 +154,8 @@ impl Controller {
         endpoint_uri(endpoint)?;
         self.state.lock().unwrap().enabled.insert(client);
         let transport = self.transport(Some(endpoint)).await?;
-        let result = self
-            .prepare(bridge, client, &transport, &json!({"action":"bind"}))
-            .await;
-        if result.is_err() {
-            let unused = {
-                let mut state = self.state.lock().unwrap();
-                if state.enabled.is_empty() {
-                    state.transport.take()
-                } else {
-                    None
-                }
-            };
-            if let Some(unused) = unused {
-                unused.close().await;
-            }
-            result?;
-        }
-        self.state.lock().unwrap().enabled.insert(client);
+        self.prepare(bridge, client, &transport, &json!({"action":"bind"}))
+            .await?;
         Ok(self.status(client))
     }
     pub async fn disable(&self, client: u64) {
@@ -209,17 +190,6 @@ impl Controller {
         let binding = self.state.lock().unwrap().bindings.get(&client).cloned();
         if let Some(binding) = binding {
             self.revoke(&binding.lease).await;
-        }
-        let unused = {
-            let mut state = self.state.lock().unwrap();
-            if state.enabled.is_empty() {
-                state.transport.take()
-            } else {
-                None
-            }
-        };
-        if let Some(unused) = unused {
-            unused.close().await;
         }
     }
     pub async fn revoke(&self, lease: &str) {
@@ -513,15 +483,7 @@ impl Controller {
             bail!("Extract arguments are too large");
         }
         let work = async {
-            let pages = spec["paginate"]["max_pages"]
-                .as_u64()
-                .unwrap_or(10)
-                .clamp(1, 25);
-            let max_pages = if spec.get("paginate").is_some() {
-                pages
-            } else {
-                1
-            };
+            let max_pages = spec["paginate"]["max_pages"].as_u64().unwrap_or(10);
             let (mut one, lease) = self.read_extract(bridge, client, spec, None).await?;
             let mut rows = Vec::new();
             let mut count = 0;
@@ -582,21 +544,24 @@ impl Controller {
         };
         tokio::time::timeout(Duration::from_secs(35), work)
             .await
-            .context("Request timed out in trusted extraction; inspect before retrying")?
+            .map_err(|_| {
+                TimedOut("Request timed out in trusted extraction; inspect before retrying")
+            })?
     }
     pub async fn execute(&self, bridge: &Bridge, client: u64, args: &Value) -> Result<Value> {
         if !self.enabled(client) {
             bail!("Trusted input is not enabled");
         }
         let action = args["action"].as_str().unwrap_or("");
-        if action == "fill" && !args["value"].as_str().is_some_and(|v| v.len() <= 100000) {
-            bail!("Fill requires a bounded string value");
+        if action == "fill"
+            && !args["value"]
+                .as_str()
+                .is_some_and(|v| v.chars().count() <= 100_000)
+        {
+            bail!("Fill requires a string value of at most 100,000 characters");
         }
         if action == "press" {
             let key = args["key"].as_str().context("Press requires key")?;
-            if key.len() > 40 {
-                bail!("Key is too long");
-            }
             keys::parse_chord(key)?;
         }
         let transport = self.transport(None).await?;
@@ -664,16 +629,13 @@ impl Controller {
                 let value = args["value"]
                     .as_str()
                     .context("Fill requires string value")?;
-                if value.len() > 100000 {
-                    bail!("Fill value exceeds limit");
-                }
                 self.send(
                     bridge,
                     client,
                     &transport,
                     &binding,
                     &prepared,
-                    keyboard("Control+A")?,
+                    keyboard(keys::SELECT_ALL)?,
                 )
                 .await?;
                 if value.is_empty() {
@@ -752,8 +714,7 @@ impl Controller {
                     .await?;
                 }
             }
-            "click" | "hover" | "check" | "submit" | "drag" => {}
-            _ => bail!("Unsupported trusted action"),
+            _ => {}
         }
         if ["select", "check"].contains(&action) {
             self.validate(bridge, client, &transport, &binding, &prepared, true)
@@ -779,33 +740,29 @@ mod tests {
     struct Fixture {
         bridge: Arc<Bridge>,
         endpoint: String,
-        shared: Arc<AtomicBool>,
         writes: Arc<AtomicUsize>,
-        tasks: Vec<tokio::task::JoinHandle<()>>,
     }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            for task in &self.tasks {
-                task.abort();
-            }
+    impl Fixture {
+        async fn enable(&self) -> Result<Value> {
+            let trusted = &self.bridge.trusted;
+            trusted.enable(&self.bridge, 1, &self.endpoint).await
+        }
+        async fn execute(&self, args: Value) -> Result<Value> {
+            self.bridge.trusted.execute(&self.bridge, 1, &args).await
         }
     }
     async fn fixture(contexts: usize, drop_write: bool, stop_after_write: bool) -> Fixture {
         let shared = Arc::new(AtomicBool::new(true));
         let writes = Arc::new(AtomicUsize::new(0));
         let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
-        let bridge = Arc::new(Bridge {
-            token: String::new(),
-            port: 0,
-            connection: tokio::sync::Mutex::new(Some(tx)),
-            pending: tokio::sync::Mutex::new(HashMap::new()),
-            next_id: AtomicU64::new(1),
-            traces: tokio::sync::Mutex::new(HashMap::new()),
-            trusted: Controller::default(),
+        let bridge = Arc::new(Bridge::new(String::new(), 0));
+        *bridge.connection.lock().await = Some(crate::ExtensionConnection {
+            sender: tx,
+            scoped_reads: false,
         });
         let b = bridge.clone();
         let sharing = shared.clone();
-        let extension = tokio::spawn(async move {
+        tokio::spawn(async move {
             while let Some(request) = rx.recv().await {
                 let args: Value =
                     serde_json::from_str(request["value"].as_str().unwrap_or("{}")).unwrap();
@@ -817,6 +774,7 @@ mod tests {
                             Ok(json!({"nonce":args["nonce"],"lease_id":"lease-1","x":10,"y":10}))
                         }
                         "input_validate" => Ok(json!({"valid":true})),
+                        "page" if args["action"] == "feedback" => Ok(json!({})),
                         _ => panic!("Unexpected synthetic dispatch: {request}"),
                     }
                 };
@@ -834,7 +792,7 @@ mod tests {
         let endpoint = format!("ws://{}/session/test", listener.local_addr().unwrap());
         let count = writes.clone();
         let sharing = shared.clone();
-        let native = tokio::spawn(async move {
+        tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
                 while let Some(Ok(message)) = ws.next().await {
@@ -882,9 +840,7 @@ mod tests {
         Fixture {
             bridge,
             endpoint,
-            shared,
             writes,
-            tasks: vec![extension, native],
         }
     }
     #[test]
@@ -903,31 +859,16 @@ mod tests {
     #[tokio::test]
     async fn ambiguous_context_never_dispatches() {
         let f = fixture(2, false, false).await;
-        assert!(f
-            .bridge
-            .trusted
-            .enable(&f.bridge, 1, &f.endpoint)
-            .await
-            .is_err());
+        assert!(f.enable().await.is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 0);
         assert!(f.bridge.trusted.enabled(1));
     }
     #[tokio::test]
     async fn stopped_lease_aborts_remaining_fill_without_fallback() {
         let f = fixture(1, false, true).await;
-        f.bridge
-            .trusted
-            .enable(&f.bridge, 1, &f.endpoint)
-            .await
-            .unwrap();
+        f.enable().await.unwrap();
         assert!(f
-            .bridge
-            .trusted
-            .execute(
-                &f.bridge,
-                1,
-                &json!({"action":"fill","ref":"ax-1","value":"never replay"})
-            )
+            .execute(json!({"action":"fill","ref":"ax-1","value":"never replay"}))
             .await
             .is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 1);
@@ -938,55 +879,49 @@ mod tests {
     #[tokio::test]
     async fn dropped_native_reply_is_not_replayed_and_new_request_can_reconnect() {
         let f = fixture(1, true, false).await;
-        f.bridge
-            .trusted
-            .enable(&f.bridge, 1, &f.endpoint)
-            .await
-            .unwrap();
+        f.enable().await.unwrap();
         assert!(f
-            .bridge
-            .trusted
-            .execute(&f.bridge, 1, &json!({"action":"click","ref":"ax-1"}))
+            .execute(json!({"action":"click","ref":"ax-1"}))
             .await
             .is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 1);
         assert!(f
-            .bridge
-            .trusted
-            .execute(&f.bridge, 1, &json!({"action":"click","ref":"ax-1"}))
+            .execute(json!({"action":"click","ref":"ax-1"}))
             .await
             .is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 2);
         f.bridge.trusted.reset().await;
         assert!(f.bridge.trusted.enabled(1));
         assert!(f
-            .bridge
-            .trusted
-            .execute(&f.bridge, 1, &json!({"action":"click","ref":"ax-1"}))
+            .execute(json!({"action":"click","ref":"ax-1"}))
             .await
             .is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 2);
     }
     #[tokio::test]
+    async fn fill_limit_counts_characters_like_the_tool_schema() {
+        let f = fixture(1, false, false).await;
+        f.enable().await.unwrap();
+        let fill = |length| json!({"action":"fill","ref":"ax-1","value":"अ".repeat(length)});
+        let error = f.execute(fill(100_001)).await.unwrap_err();
+        assert!(error.to_string().contains("100,000 characters"));
+        assert_eq!(f.writes.load(Ordering::SeqCst), 0);
+        f.execute(fill(40_000)).await.unwrap();
+        let click_and_select_all = 2;
+        assert_eq!(
+            f.writes.load(Ordering::SeqCst),
+            click_and_select_all + 40_000usize.div_ceil(128)
+        );
+    }
+    #[tokio::test]
     async fn lease_change_before_dispatch_is_refused() {
         let f = fixture(1, false, false).await;
-        f.bridge
-            .trusted
-            .enable(&f.bridge, 1, &f.endpoint)
-            .await
-            .unwrap();
+        f.enable().await.unwrap();
         assert!(f
-            .bridge
-            .trusted
-            .execute(
-                &f.bridge,
-                1,
-                &json!({"action":"click","ref":"ax-1","expected_lease":"other"})
-            )
+            .execute(json!({"action":"click","ref":"ax-1","expected_lease":"other"}))
             .await
             .is_err());
         assert_eq!(f.writes.load(Ordering::SeqCst), 0);
-        f.shared.store(false, Ordering::SeqCst);
         f.bridge.trusted.revoke("lease-1").await;
         assert_eq!(f.bridge.trusted.status(1)["leaseBound"], false);
         assert!(f.bridge.trusted.enabled(1));

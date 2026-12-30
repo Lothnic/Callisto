@@ -35,7 +35,6 @@ class CallistoAgent:
         no_sandbox: bool = True,
         max_steps: int = 40,
         max_cost: float = 0.0,
-        token_budget: int = 80_000,
         verbose: bool = False,
     ) -> None:
         self.provider = provider
@@ -45,7 +44,6 @@ class CallistoAgent:
         self.no_sandbox = no_sandbox
         self.max_steps = max_steps
         self.max_cost = max_cost
-        self.token_budget = token_budget
         self.verbose = verbose
 
     def run(self, task: EvalTask) -> TaskResult:
@@ -111,8 +109,6 @@ class CallistoAgent:
                 max_steps=self.max_steps,
                 require_approval=False,
                 budget=budget,
-                memory=None,
-                token_budget=self.token_budget,
                 verbose=self.verbose,
             )
             return final_answer, budget

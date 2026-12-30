@@ -11,10 +11,6 @@ from ..sidecar_client import SidecarClient
 from .bash import bash, shell_command
 from .repl import repl
 
-# ---------------------------------------------------------------------------
-# Tool definitions (sent to the model as JSON schema)
-# ---------------------------------------------------------------------------
-
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",

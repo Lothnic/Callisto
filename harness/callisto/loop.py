@@ -8,7 +8,6 @@ Control flow:
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
@@ -26,7 +25,7 @@ from .auth.autofill import (
     purge_secret_from_history,
 )
 from .budget import BudgetExceededError, BudgetTracker
-from .compaction import compact
+from .compaction import compact, estimate_tokens
 from .control import (
     BUDGET_NUDGE,
     CONTENT_THRASH_NUDGE,
@@ -34,7 +33,6 @@ from .control import (
     FAMILY_THRASH_AT,
     FORCE_FINAL_NUDGE,
     PINGPONG_NUDGE,
-    PINGPONG_WINDOW,
     STUCK_NUDGE,
     action_family,
     blank_page_noop_reason,
@@ -43,7 +41,6 @@ from .control import (
     extract_urls_from_text,
     invented_goto_reason,
     is_acceptable_final,
-    is_blank_url,
     is_pingpong,
     navigation_failure_note,
     parse_goto_url,
@@ -68,31 +65,15 @@ from .tools import ask as ask_tool
 from .tools.dispatch import TOOL_SCHEMAS, execute, tool_call_fingerprint
 from .tools.repl import repl
 
-# Re-exports for tests and callers that import from callisto.loop
-__all__ = [
-    "MAX_STEPS",
-    "STUCK_THRESHOLD",
-    "TOOL_SCHEMAS",
-    "prune_old_snapshots",
-    "run",
-    "tool_call_fingerprint",
-    "_tool_call_fingerprint",
-]
-
 log = logging.getLogger(__name__)
 
 MAX_STEPS = 40
 # Soft stuck after this many identical fingerprints in a row (nudge, don't kill).
 STUCK_THRESHOLD = 3
-# After a soft stuck nudge, hard-fail if the same fingerprint continues this many more times.
-STUCK_HARD_EXTRA = 2
 # Reject empty/planning "finals" at most this many times per run.
 MAX_CONTINUE_NUDGES = 4
 # Soft-stuck nudges before we force a final-answer request.
 MAX_STUCK_NUDGES = 2
-
-# Backward-compatible private alias used by tests.
-_tool_call_fingerprint = tool_call_fingerprint
 
 
 def _reject_tool_calls(history: list[dict[str, Any]], calls: list, result: dict[str, Any]) -> None:
@@ -126,11 +107,8 @@ def _is_websocket_disconnection(exc: SidecarError) -> bool:
 
 
 async def _emit(progress_callback: Callable | None, event: dict[str, Any]) -> None:
-    if not progress_callback:
-        return
-    res = progress_callback(event)
-    if asyncio.iscoroutine(res):
-        await res
+    if progress_callback:
+        await progress_callback(event)
 
 
 async def run(
@@ -139,7 +117,6 @@ async def run(
     client: SidecarClient,
     *,
     max_steps: int = MAX_STEPS,
-    session_id: str | None = None,
     require_approval: bool = True,
     auto_approve: set[str] | None = None,
     budget: BudgetTracker | None = None,
@@ -155,11 +132,11 @@ async def run(
     Returns the model's final text answer.
 
     Raises:
-        RuntimeError on max_steps exceeded or unrecoverable stuck thrashing.
+        RuntimeError on max_steps exceeded.
         SidecarDead if Chrome crashes and the restart budget is exhausted.
         BudgetExceededError if cost or turn limit is exceeded.
     """
-    sid = session_id or str(uuid.uuid4())
+    sid = str(uuid.uuid4())
     audit = AuditLog(sid)
     session_dir = str(Path.home() / ".callisto" / "sessions" / sid)
     budget = budget or BudgetTracker()
@@ -170,7 +147,7 @@ async def run(
     is_new_session = history is None
     # Tracked so we can block blank-page no-ops and avoid useless URL probes.
     # Chat continuations re-enter run() with a live browser — probe the real URL.
-    current_url: str | None = "about:blank"
+    current_url: str = "about:blank"
     if not is_new_session:
         try:
             probe = await client.call("eval", {"code": "return await page.url()"})
@@ -201,13 +178,12 @@ async def run(
             memories = memory.retrieve(task, k=3)
             if memories:
                 context = memory.format_for_context(memories)
-                if context:
-                    history.insert(0, user_msg(context))
-                    audit.record_memory_retrieve(
-                        task,
-                        len(memories),
-                        memories[0].similarity if memories else 0.0,
-                    )
+                history.insert(0, user_msg(context))
+                audit.record_memory_retrieve(
+                    task,
+                    len(memories),
+                    memories[0].similarity,
+                )
         except Exception as exc:
             log.warning("memory retrieval failed: %s", exc)
             audit.record_error("memory_retrieve", str(exc))
@@ -233,25 +209,15 @@ async def run(
             grounded_urls.update(extract_urls_from_text(text))
             grounded_text_parts.append(text)
 
-    # Seed any URLs already present in history (chat continuations) + live URL.
+    # Seed any URLs already present in history (chat continuations).
     for msg in history:
         content = msg.get("content")
         if isinstance(content, str):
             _ingest_grounding(content)
-    if current_url and not is_blank_url(current_url):
-        _ingest_grounding(current_url)
 
-    for step in range(max_steps):
-        # Near end of budget: one-time force-decide message
-        if not budget_nudged and step >= max(1, max_steps - 3):
-            budget_nudged = True
-            history.append(user_msg(BUDGET_NUDGE))
-            log.info("step %d: budget nudge injected", step)
-
-        pruned_history = prune_old_snapshots(history)
-
+    async def _build_messages() -> list[dict[str, Any]]:
         messages, compaction_info = await compact(
-            [system_message()] + pruned_history,
+            [system_message()] + prune_old_snapshots(history),
             token_budget=token_budget,
             model=model,
         )
@@ -261,13 +227,22 @@ async def run(
                 compaction_info["summary_used"],
                 compaction_info["token_savings"],
             )
+        return messages
+
+    for step in range(max_steps):
+        # Near end of budget: one-time force-decide message
+        if not budget_nudged and step >= max(1, max_steps - 3):
+            budget_nudged = True
+            history.append(user_msg(BUDGET_NUDGE))
+            log.info("step %d: budget nudge injected", step)
+
+        messages = await _build_messages()
 
         # First model call is often 20–40s on free/remote APIs — surface the wait.
         t_model = time.monotonic()
         await _emit(progress_callback, {
             "type": "status",
             "phase": "model_wait",
-            "step": step,
             "message": (
                 f"Waiting for model (step {step})… "
                 "first reply is often slow on remote APIs"
@@ -277,9 +252,6 @@ async def run(
         })
         try:
             resp = await model.chat(messages, TOOL_SCHEMAS)
-        except SidecarDead:
-            audit.record_task_end("error", "SidecarDead mid-chat")
-            raise
         except Exception as exc:
             log.error("model.chat() raised: %s", exc, exc_info=True)
             raise RuntimeError(f"model.chat() failed: {exc}") from exc
@@ -287,7 +259,6 @@ async def run(
         await _emit(progress_callback, {
             "type": "status",
             "phase": "model_done",
-            "step": step,
             "message": f"Model responded in {model_ms / 1000:.1f}s",
             "duration_ms": model_ms,
         })
@@ -299,12 +270,9 @@ async def run(
 
         thought = (resp.get("text") or "").strip()
         if thought:
-            await _emit(progress_callback, {"type": "thought", "text": thought, "step": step})
+            await _emit(progress_callback, {"type": "thought", "text": thought})
 
-        resp_json = json.dumps(resp, default=str)
-        input_tokens = sum(len(json.dumps(m)) for m in messages) // 4
-        output_tokens = len(resp_json) // 4
-        budget.record_turn(input_tokens, output_tokens)
+        budget.record_turn(estimate_tokens(messages), len(json.dumps(resp, default=str)) // 4)
 
         try:
             warning = budget.check()
@@ -317,14 +285,9 @@ async def run(
             audit.record_task_end("error", str(exc))
             raise
 
-        # Near hard budget: refuse more tools, demand a text answer
         if force_final_mode and resp.get("tool_calls"):
             log.info("step %d: force_final_mode — rejecting tool call", step)
-            history.append(assistant_tool_calls_msg(resp["tool_calls"][:1]))
-            history.append(tool_result_msg(
-                resp["tool_calls"][0]["id"],
-                {"error": FORCE_FINAL_NUDGE},
-            ))
+            _reject_tool_calls(history, resp["tool_calls"][:1], {"error": FORCE_FINAL_NUDGE})
             history.append(user_msg(
                 "No more tools. Reply with your final answer only, using evidence "
                 "already in this conversation (products, prices, colors, URLs)."
@@ -353,8 +316,6 @@ async def run(
                 await _emit(progress_callback, {
                     "type": "final",
                     "text": final,
-                    "steps": step + 1,
-                    "ok": True,
                 })
                 return final
 
@@ -410,13 +371,11 @@ async def run(
                 fg="yellow",
             ))
 
-        step_info = tool_summary(call)
         await _emit(progress_callback, {
             "type": "step_start",
             "step": step,
             "call": call,
-            "summary": step_info,
-            "thought": thought or None,
+            "summary": tool_summary(call),
             "url": current_url,
         })
 
@@ -452,7 +411,7 @@ async def run(
             })
             continue
 
-        # ── Stuck / thrash detection (soft then hard) ───────────────────
+        # ── Stuck / thrash detection ─────────────────────────────────────
         fp = tool_call_fingerprint(call)
         family = action_family(call)
 
@@ -468,8 +427,6 @@ async def run(
             consecutive_family = 0
         last_family = family
         family_history.append(family)
-        if len(family_history) > 20:
-            family_history = family_history[-20:]
 
         # Same ref clicked repeatedly (common e-comm filter thrash)
         if family == "repl:click" and code_for_call:
@@ -486,7 +443,7 @@ async def run(
                 last_click_ref = None
 
         # Soft stuck: identical call repeated — do not execute; feed nudge as result
-        if consecutive_identical >= STUCK_THRESHOLD and stuck_nudges < MAX_STUCK_NUDGES:
+        if consecutive_identical >= STUCK_THRESHOLD:
             stuck_nudges += 1
             log.warning(
                 "step %d: soft-stuck on identical action (nudge %d/%d)",
@@ -509,19 +466,8 @@ async def run(
             })
             continue
 
-        # Hard stuck: still identical after soft nudges
-        if consecutive_identical >= STUCK_THRESHOLD + STUCK_HARD_EXTRA:
-            msg = (
-                f"Agent appears stuck: the same action '{call['name']}' was "
-                f"repeated after recovery nudges."
-            )
-            audit.record_task_end("failure", msg)
-            audit.record_session_end("failure", time.monotonic() - t_start)
-            await _emit(progress_callback, {"type": "final", "text": f"Error: {msg}"})
-            raise RuntimeError(msg)
-
         # Ping-pong thrash: click ↔ snapshot forever (bypasses consecutive-family checks)
-        if is_pingpong(family_history, PINGPONG_WINDOW):
+        if is_pingpong(family_history):
             stuck_nudges += 1
             force_final_mode = stuck_nudges >= MAX_STUCK_NUDGES or same_click_count >= 3
             thrash_msg = FORCE_FINAL_NUDGE if force_final_mode else PINGPONG_NUDGE
@@ -602,7 +548,6 @@ async def run(
             })
             continue
 
-        # ── Approval check ──────────────────────────────────────────────
         if require_approval:
             last_snap = find_last_snapshot(history)
             rule = check_approval(
@@ -625,14 +570,12 @@ async def run(
                     write_scratchpad(history)
                     continue
 
-        # ── Execute ─────────────────────────────────────────────────────
         t0 = time.monotonic()
         autofill_credential_id: str | None = None
 
         try:
-            code = call.get("arguments", {}).get("code", "")
-            if call["name"] == "repl" and is_signin_call(code):
-                parsed = parse_signin_call(code)
+            if is_signin_call(code_for_call):
+                parsed = parse_signin_call(code_for_call)
                 autofill_credential_id = parsed[0] if parsed else None
 
             result = await execute(call, client, audit, session_dir=session_dir)
@@ -698,7 +641,7 @@ async def run(
             else:
                 result = {"error": err_str}
 
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             result = {"error": str(exc)}
 
         duration_ms = (time.monotonic() - t0) * 1000
@@ -754,8 +697,8 @@ async def run(
             if not nav_fail:
                 _ingest_grounding(extracted)
         else:
-            code = str(call.get("arguments", {}).get("code", ""))
-            if "page.goto" in code or "tabs.switch" in code or "focused new tab" in str(result):
+            if ("page.goto" in code_for_call or "tabs.switch" in code_for_call
+                    or "focused new tab" in str(result)):
                 try:
                     url_res = await repl("return await page.url()", client)
                     if isinstance(url_res.get("value"), str):
@@ -764,8 +707,6 @@ async def run(
                             _ingest_grounding(current_url)
                 except Exception:
                     pass
-
-        page_url = current_url
 
         if verbose:
             import click
@@ -781,8 +722,6 @@ async def run(
         next_hint = None
         if issues and result_looks_blocked(result):
             next_hint = "Avoid this host; try another domain or stop with partial evidence"
-        elif "error" in result and "stuck" in str(result.get("error", "")).lower():
-            next_hint = "Do not repeat the same action — change approach or finalize"
         elif summary.get("ok") and "Snapshot:" in str(summary.get("title", "")):
             next_hint = "Act on a ref from this snapshot (click/fill), don't only re-snapshot"
 
@@ -792,9 +731,8 @@ async def run(
             "result": result,
             "summary": summary,
             "issues": issues,
-            "url": page_url,
+            "url": current_url,
             "next_hint": next_hint,
-            "headless_hint": True,
         })
 
         history.append(assistant_tool_calls_msg(tool_calls))
@@ -826,22 +764,9 @@ async def run(
             "phase": "model_wait",
             "message": "Step budget exhausted — asking model for best-effort final answer…",
         })
-        budget.check()
-        messages, compaction_info = await compact(
-            [system_message()] + prune_old_snapshots(history),
-            token_budget=token_budget,
-            model=model,
-        )
-        if compaction_info:
-            audit.record_compaction(
-                compaction_info["turns_dropped"], compaction_info["summary_used"],
-                compaction_info["token_savings"],
-            )
+        messages = await _build_messages()
         last = await model.chat(messages, [])
-        budget.record_turn(
-            sum(len(json.dumps(message)) for message in messages) // 4,
-            len(json.dumps(last, default=str)) // 4,
-        )
+        budget.record_turn(estimate_tokens(messages), len(json.dumps(last, default=str)) // 4)
         budget.check()
         final = (last.get("text") or "").strip()
         if final:
@@ -850,8 +775,6 @@ async def run(
             await _emit(progress_callback, {
                 "type": "final",
                 "text": final,
-                "ok": True,
-                "partial": True,
             })
             return final
     except Exception as exc:

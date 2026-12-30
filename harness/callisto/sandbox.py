@@ -11,18 +11,12 @@ access within the user's account. See SECURITY.md for the honest threat model.
 from __future__ import annotations
 
 import logging
-import os
 import platform
 import shlex
 import shutil
-import tempfile
 from pathlib import Path
 
 log = logging.getLogger(__name__)
-
-# -----------------------------------------------------------------------
-# macOS sandbox-exec profile
-# -----------------------------------------------------------------------
 
 _MACOS_PROFILE_TEMPLATE = """\
 (version 1)
@@ -63,17 +57,11 @@ def _detect_sandbox() -> str:
         )
         return "none"
 
-    if system == "Darwin":
-        if shutil.which("sandbox-exec"):
-            return "sandbox-exec"
-        log.warning(
-            "sandbox-exec not found. "
-            "On macOS, bash runs without OS-level isolation."
-        )
-        return "none"
+    if system == "Darwin" and shutil.which("sandbox-exec"):
+        return "sandbox-exec"
 
     log.warning(
-        "OS '%s' has no supported sandbox. "
+        "No supported sandbox found on '%s'. "
         "Bash runs without OS-level isolation.",
         system,
     )
@@ -104,7 +92,6 @@ def wrap_command(cmd: str, session_dir: str | Path) -> str:
     if mechanism == "sandbox-exec":
         return _wrap_sandbox_exec(cmd, str(scratch_dir))
 
-    # No sandbox available — run unsandboxed
     log.warning("bash running WITHOUT sandbox isolation for: %s", cmd[:80])
     return cmd
 
@@ -127,7 +114,6 @@ def _wrap_bwrap(cmd: str, scratch_dir: str) -> str:
 
 def _wrap_sandbox_exec(cmd: str, scratch_dir: str) -> str:
     """Wrap with sandbox-exec (macOS)."""
-    # Write a temporary profile file
     profile_content = _MACOS_PROFILE_TEMPLATE.format(scratch_dir=scratch_dir)
 
     # Use a deterministic path so we don't leak tempfiles

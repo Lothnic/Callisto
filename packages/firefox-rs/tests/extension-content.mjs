@@ -1,10 +1,8 @@
 // Run with node tests/extension-content.mjs; uses the mini workspace's Playwright.
 // This exercises DOM behavior in disposable Chromium, not Firefox extension APIs.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-const require = createRequire(import.meta.url);
-const { chromium } = require('../../mini/node_modules/playwright-core');
+import { chromium } from '../../mini/node_modules/playwright-core/index.mjs';
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/snap/bin/chromium', headless: true, args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage();
@@ -16,6 +14,7 @@ try {
   assert(!snapshot.value.text.includes('secret'));
   assert(snapshot.value.text.includes('[REDACTED]'));
   const ref = label => snapshot.value.text.split('\n').find(line => line.includes(`"${label}"`)).match(/\[(ax-\d+)\]/)[1];
+  const freshRef = async label => (await invoke({type:'action',method:'snapshot'})).value.text.split('\n').find(line => line.includes(label)).match(/\[(ax-\d+)\]/)[1];
   await page.evaluate(() => {
     window.inputEvents = [];
     for (const type of ['input', 'click']) document.addEventListener(type, event => window.inputEvents.push({type, trusted:event.isTrusted}), true);
@@ -26,6 +25,10 @@ try {
   const pressed=await invoke({type:'action',method:'page',value:JSON.stringify({action:'press',key:'Control+a'})});
   assert.equal(pressed.value.defaultBrowserBehavior,false);
   assert.deepEqual(await page.evaluate(()=>window.keySeen),{key:'a',ctrl:true,trusted:false});
+  for (const [key,ctrl] of [['+',false],['Control++',true]]) {
+    await invoke({type:'action',method:'page',value:JSON.stringify({action:'press',key})});
+    assert.deepEqual(await page.evaluate(()=>window.keySeen),{key:'+',ctrl,trusted:false});
+  }
   assert.equal((await invoke({type:'action',method:'click',ref:ref('Send')})).value.completed,true);
   assert.equal(await page.evaluate(() => window.clicked), 1);
   assert.deepEqual(await page.evaluate(() => window.inputEvents), [{type:'input',trusted:false},{type:'click',trusted:false}]);
@@ -39,8 +42,7 @@ try {
   assert.equal(await page.title(),'[Callisto] Fixture');
   await page.evaluate(()=>{document.title='Site updated'});
   await page.waitForFunction(()=>document.title==='[Callisto] Site updated');
-  const formSnapshot=await invoke({type:'action',method:'snapshot'});
-  const queryRef=formSnapshot.value.text.split('\n').find(line=>line.includes('combobox "Search"')).match(/\[(ax-\d+)\]/)[1];
+  const queryRef=await freshRef('combobox "Search"');
   assert.equal((await invoke({type:'action',method:'submit',ref:queryRef})).error,'Form validation failed; complete the required fields before submitting.');
   await invoke({type:'action',method:'fill',ref:queryRef,value:'browser research'});
   const filled=await invoke({type:'action',method:'snapshot'});
@@ -52,18 +54,15 @@ try {
     host.attachShadow({mode:'open'}).innerHTML='<button>Shadow action</button>';
     host.shadowRoot.querySelector('button').onclick=()=>window.shadowClicked=true;
   });
-  const shadowSnapshot=await invoke({type:'action',method:'snapshot'});
-  const shadowRef=shadowSnapshot.value.text.split('\n').find(line=>line.includes('"Shadow action"')).match(/\[(ax-\d+)\]/)[1];
+  const shadowRef=await freshRef('"Shadow action"');
   assert.equal((await invoke({type:'action',method:'click',ref:shadowRef})).value.completed,true);
   assert.equal(await page.evaluate(()=>window.shadowClicked),true);
   await page.evaluate(()=>{const host=[...document.querySelectorAll('div')].find(el=>el.shadowRoot);host.inert=true;});
   assert.match((await invoke({type:'action',method:'click',ref:shadowRef})).error,/not visible/);
-  await page.evaluate(()=>{[...document.querySelectorAll('div')].find(el=>el.shadowRoot).inert=false;});
   await page.evaluate(()=>{
     document.body.insertAdjacentHTML('afterbegin','<div id="clipped" style="height:50px;overflow:auto"><div style="height:100px"></div><button onclick="window.clippedClicked=true">Clipped control</button></div>');
   });
-  const clippedSnapshot=await invoke({type:'action',method:'snapshot'});
-  const clippedRef=clippedSnapshot.value.text.split('\n').find(line=>line.includes('"Clipped control"')).match(/\[(ax-\d+)\]/)[1];
+  const clippedRef=await freshRef('"Clipped control"');
   assert.equal((await invoke({type:'action',method:'click',ref:clippedRef})).value?.completed,true);
   assert.equal(await page.evaluate(()=>window.clippedClicked),true);
   await page.evaluate(()=>{
@@ -83,8 +82,7 @@ try {
   assert.match((await observe({selector:'[['})).error,/Invalid observation selector/);
   assert.match((await observe({selector:'button'})).error,/exactly one/);
   await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<input type="file" aria-label="Attachment">'));
-  const uploadSnapshot=await invoke({type:'action',method:'snapshot'});
-  const uploadRef=uploadSnapshot.value.text.split('\n').find(line=>line.includes('"Attachment"')).match(/\[(ax-\d+)\]/)[1];
+  const uploadRef=await freshRef('"Attachment"');
   const uploaded=await invoke({type:'action',method:'page',value:JSON.stringify({action:'upload',ref:uploadRef,files:[{name:'fixture.bin',data:'AAH/'}]})});
   assert.equal(uploaded.value.completed,true);
   assert.deepEqual(await page.evaluate(async()=>[...new Uint8Array(await document.querySelector('input[type=file]').files[0].arrayBuffer())]),[0,1,255]);
@@ -130,8 +128,7 @@ try {
     window.motion=setInterval(()=>{moving.style.left=`${(performance.now()-start)/2}px`;},10);
     setTimeout(()=>clearInterval(window.motion),220);
   });
-  const movingSnapshot=await invoke({type:'action',method:'snapshot'});
-  const movingRef=movingSnapshot.value.text.split('\n').find(line=>line.includes('"Moving action"')).match(/\[(ax-\d+)\]/)[1];
+  const movingRef=await freshRef('"Moving action"');
   assert.equal((await invoke({type:'action',method:'click',ref:movingRef})).value?.completed,true);
   assert.equal(await page.evaluate(()=>window.movingClicks),1);
   await page.evaluate(()=>{
@@ -139,8 +136,7 @@ try {
     window.coveredClicks=0;covered.onclick=()=>window.coveredClicks++;
     setTimeout(()=>document.querySelector('#cover').remove(),120);
   });
-  const coveredSnapshot=await invoke({type:'action',method:'snapshot'});
-  const coveredRef=coveredSnapshot.value.text.split('\n').find(line=>line.includes('"Covered action"')).match(/\[(ax-\d+)\]/)[1];
+  const coveredRef=await freshRef('"Covered action"');
   assert.equal((await invoke({type:'action',method:'click',ref:coveredRef})).value?.completed,true);
   assert.equal(await page.evaluate(()=>window.coveredClicks),1);
   await page.evaluate(()=>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div id="async-result">'+'ready '.repeat(60)+'</div>'),100));
@@ -161,11 +157,9 @@ try {
   await page.locator('#persistent-cover').evaluate(el=>el.remove());
   // Disabled/read-only state must be checked again after waiting for stability.
   await page.evaluate(()=>{
-    covered.disabled=false;
     requestAnimationFrame(()=>{covered.disabled=true;});
   });
   assert.match((await invoke({type:'action',method:'click',ref:coveredRef})).error,/disabled/);
-  await page.evaluate(()=>{covered.disabled=false;});
   const pendingWait=wait({selector:'#never-arrives',timeout_ms:5000});
   await page.waitForTimeout(60);
   await invoke({type:'revoke'});
@@ -175,8 +169,7 @@ try {
     document.body.innerHTML='<form id="multi"><button name="first">First</button><button name="second">Second</button></form><div class="row">A</div><button id="hidden-next" style="display:none" onclick="document.body.dataset.clicked=1">Next</button>';
     document.querySelector('form').onsubmit=event=>{event.preventDefault();window.submitter=event.submitter.name;};
   });
-  const multi=await invoke({type:'action',method:'snapshot'});
-  const second=multi.value.text.split('\n').find(line=>line.includes('"Second"')).match(/\[(ax-\d+)\]/)[1];
+  const second=await freshRef('"Second"');
   assert.equal((await invoke({type:'action',method:'submit',ref:second})).value.completed,true);
   assert.equal(await page.evaluate(()=>window.submitter),'second');
   const hidden=await invoke({type:'action',method:'page',value:JSON.stringify({action:'click_next',selector:'#hidden-next'})});
@@ -188,18 +181,17 @@ try {
   const compact=await invoke({type:'action',method:'snapshot',value:JSON.stringify({max_chars:1000})});
   assert(compact.value.truncated && compact.value.text.length<=1000);
   assert(compact.value.text.endsWith('"'));
-  const firstPage=await invoke({type:'action',method:'snapshot',value:JSON.stringify({max_chars:1000})});
-  assert(firstPage.value.next_offset>0 && firstPage.value.next_offset<450);
+  assert(compact.value.next_offset>0 && compact.value.next_offset<450);
   await page.evaluate(()=>document.body.insertAdjacentHTML('afterbegin','<div id="new-observation">New generic text</div><button>Inserted later</button>'));
-  const wrongRevision=await invoke({type:'action',method:'snapshot',value:JSON.stringify({offset:firstPage.value.next_offset,revision:'wrong'})});
+  const wrongRevision=await invoke({type:'action',method:'snapshot',value:JSON.stringify({offset:compact.value.next_offset,revision:'wrong'})});
   assert.match(wrongRevision.error,/revision/i);
-  const lastPage=await invoke({type:'action',method:'snapshot',value:JSON.stringify({offset:firstPage.value.next_offset,max_chars:30000})});
-  assert.equal(lastPage.value.revision,firstPage.value.revision);
+  const lastPage=await invoke({type:'action',method:'snapshot',value:JSON.stringify({offset:compact.value.next_offset,max_chars:30000})});
+  assert.equal(lastPage.value.revision,compact.value.revision);
   assert.equal(lastPage.value.live_changed,true);
   assert(!lastPage.value.text.includes('Inserted later'));
   assert.equal(lastPage.value.truncated,false);
   assert.equal(lastPage.value.next_offset,null);
-  assert.equal(lastPage.value.text.split('\n').length,450-firstPage.value.next_offset);
+  assert.equal(lastPage.value.text.split('\n').length,450-compact.value.next_offset);
   assert(lastPage.value.text.includes('"Control 449"'));
   const lastRef=lastPage.value.text.split('\n').at(-1).match(/\[(ax-\d+)\]/)[1];
   await invoke({type:'action',method:'snapshot',value:JSON.stringify({preserve_refs:true})});
@@ -225,6 +217,39 @@ try {
   const reordered=await invoke({type:'action',method:'snapshot',value:JSON.stringify({diff:true})});
   assert.equal(reordered.value.order_changed,true);
   assert.equal(reordered.value.text,'');
+  await page.evaluate(()=>{
+    document.body.innerHTML=`<input type="button" value="Archive"><input type="reset"><span id="shared">Unrelated</span>
+      <div id="tab" role="tab" aria-label="Shadow tab" style="display:block;width:120px;height:30px"></div><div id="labelled"></div>
+      <div id="pager"></div><p id="saving">Saving changes</p>
+      <ul>${['Rs. 1,234','128 reviews','4.5 stars','item-5','1,23,456.50','1 299','Rs.500','-2.5e3','.5','none'].map(text=>`<li class="number">${text}</li>`).join('')}</ul>`;
+    document.querySelector('#tab').attachShadow({mode:'open'}).innerHTML='<div style="width:120px;height:30px">Tab</div>';
+    document.querySelector('#tab').onclick=()=>{window.tabClicked=true;};
+    document.querySelector('#labelled').attachShadow({mode:'open'}).innerHTML='<span id="shared">Quantity</span><input aria-labelledby="shared">';
+    document.querySelector('#pager').attachShadow({mode:'open'}).innerHTML='<button class="next">Next</button>';
+    document.querySelector('#pager').shadowRoot.querySelector('button').onclick=()=>{window.paged=true;};
+  });
+  const act=async args=>{const reply=await invoke({type:'action',method:'page',value:JSON.stringify(args)});assert(!reply.error,reply.error);return reply.value;};
+  const names=(await invoke({type:'action',method:'snapshot'})).value.text;
+  for(const control of ['button "Archive"','button "Reset"','textbox "Quantity"'])assert(names.includes(control),names);
+  await act({action:'click',role:'button',name:'Archive'});
+  await act({action:'click',role:'tab',name:'Shadow tab'});
+  assert.equal(await page.evaluate(()=>window.tabClicked),true);
+  const numbers=await act({action:'extract',spec:{selector:'.number',fields:{value:{type:'number'}},paginate:{next:'.next'}}});
+  assert.deepEqual(numbers.rows.map(row=>row.value),[1234,128,4.5,5,123456.5,1299,500,-2500,.5,null]);
+  assert.equal(numbers.has_next,true);
+  await act({action:'click_next',selector:'.next'});assert.equal(await page.evaluate(()=>window.paged),true);
+  const gone=act({action:'wait_for',text:'Saving changes',state:'hidden',timeout_ms:3000});
+  assert.equal(await Promise.race([gone.then(()=>'matched'),new Promise(done=>setTimeout(()=>done('waiting'),200))]),'waiting');
+  await page.evaluate(()=>document.querySelector('#saving').remove());
+  assert.equal((await gone).matched,true);
+  // Neither end of this drag is visible while the other one is.
+  await page.evaluate(()=>{
+    document.body.innerHTML='<div style="height:100px;overflow:auto"><button>Source</button><div style="height:1000px"></div><button>Destination</button></div><form><input aria-label="Field"><input type="image" alt="Send image" width="20" height="20"></form>';
+  });
+  const nonce='b'.repeat(64),prepare=args=>invoke({type:'action',method:'input_prepare',value:JSON.stringify({...args,nonce})});
+  assert((await prepare({action:'drag',ref:await freshRef('"Source"'),target_ref:await freshRef('"Destination"')})).value);
+  assert.match((await invoke({type:'action',method:'input_validate',value:JSON.stringify({nonce})})).error,/visible together/);
+  for(const [role,name] of [['textbox','Field'],['textbox','Send image']])assert.equal((await prepare({action:'submit',role,name})).value.submit_via,'click');
   await page.evaluate(()=>document.body.innerHTML='<input aria-label="First"><input aria-label="Other">');
   const inputNonce='a'.repeat(64);
   assert((await invoke({type:'action',method:'input_prepare',value:JSON.stringify({action:'fill',role:'textbox',name:'First',nonce:inputNonce})})).value);

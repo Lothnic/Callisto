@@ -10,7 +10,7 @@ wa=WebArenaVerified(config=config);task=wa.get_task(task_id)
 if not task.eval or any(e.evaluator!='AgentResponseEvaluator' for e in task.eval):
  raise ValueError('This adapter only scores official AgentResponseEvaluator tasks; network/live-judge tasks require their real evaluator inputs')
 if mode=='describe':
- print(json.dumps({'task_id':task.task_id,'intent':task.intent,'start_urls':task.start_urls,'results_schemas':[e.model_dump(mode='json')['results_schema'] for e in task.eval],'evaluator_version':'1.2.3','dataset_sha256':hashlib.sha256(config.test_data_file.read_bytes()).hexdigest()}))
+ print(json.dumps({'task_id':task.task_id,'intent':task.intent,'start_urls':task.start_urls,'results_schemas':[e.model_dump(mode='json')['results_schema'] for e in task.eval],'dataset_sha256':hashlib.sha256(config.test_data_file.read_bytes()).hexdigest()}))
 elif mode=='score':
  response=json.loads(Path(sys.argv[4]).read_text())
  trace=NetworkTrace(is_playwright=False,src_file=Path('NOT_RECORDED_ANSWER_ONLY_TASK'),events=())

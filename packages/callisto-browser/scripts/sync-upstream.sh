@@ -4,10 +4,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BROWSEROS_SRC="${BROWSEROS_SRC:-$HOME/src/BrowserOS/packages/browseros}"
-# Fallbacks for older machines
-if [[ ! -d "$BROWSEROS_SRC" && -d "$HOME/Desktop/OpenSource/BrowserOS/packages/browseros" ]]; then
-  BROWSEROS_SRC="$HOME/Desktop/OpenSource/BrowserOS/packages/browseros"
-fi
 WORK="${CALLISTO_BROWSER_WORK:-$ROOT/.work/browseros}"
 
 if [[ ! -d "$BROWSEROS_SRC" ]]; then
@@ -27,13 +23,7 @@ rsync -a --delete \
   "$BROWSEROS_SRC/" "$WORK/"
 
 echo "→ overlay Callisto version pins"
-if [[ -f "$ROOT/CHROMIUM_VERSION" ]]; then
-  cp -f "$ROOT/CHROMIUM_VERSION" "$WORK/CHROMIUM_VERSION"
-fi
-if [[ -f "$ROOT/CALLISTO_BROWSER_VERSION" ]]; then
-  mkdir -p "$WORK/resources"
-  cp -f "$ROOT/CALLISTO_BROWSER_VERSION" "$WORK/resources/CALLISTO_BROWSER_VERSION"
-fi
+cp -f "$ROOT/CHROMIUM_VERSION" "$WORK/CHROMIUM_VERSION"
 
 echo "→ overlay branding files"
 if [[ -d "$ROOT/branding" ]]; then
@@ -50,15 +40,6 @@ if [[ -d "$ROOT/chromium_patches" ]]; then
   rsync -a "$ROOT/chromium_patches/" "$WORK/chromium_patches_callisto/" \
     --exclude 'README.md' || true
 fi
-
-cat > "$WORK/CALLISTO_OVERLAY.json" <<EOF
-{
-  "synced_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "browseros_src": "$BROWSEROS_SRC",
-  "callisto_browser": "$ROOT",
-  "work": "$WORK"
-}
-EOF
 
 echo
 echo "Sync complete: $WORK"

@@ -18,5 +18,4 @@ Layout mirrors Chromium (same as BrowserOS `chromium_patches/`).
 1. Build BrowserOS/Callisto worktree once.
 2. Edit Chromium sources under `$CHROMIUM_SRC`.
 3. `git diff > packages/callisto-browser/chromium_patches/path/to/file.cc` (unified diff with paths relative to src).
-4. Register in `features.yaml`.
-5. Document measurement (which site / fingerprint test improved).
+4. Document measurement (which site / fingerprint test improved).

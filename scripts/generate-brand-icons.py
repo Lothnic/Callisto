@@ -44,7 +44,6 @@ def main():
     args = parser.parse_args()
     brand = ROOT / 'assets/brand'
     extension = ROOT / 'packages/firefox-rs/extension'
-    brand.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='callisto-icons-') as temporary:
         small = Path(temporary) / 'small.svg'
         small.write_text(svg(small=True))
@@ -56,7 +55,6 @@ def main():
         transparent.write_text(svg(tile=False))
         mono = brand / 'callisto-mark-blue.svg'
         mono.write_text(svg(tile=False, monochrome=True))
-        render(master, brand / 'callisto-icon-512.png', 512)
         render(transparent, brand / 'callisto-mark-512.png', 512)
         render(mono, brand / 'callisto-mark-blue-512.png', 512)
         render(master, ROOT / 'site/apple-touch-icon.png', 180)
@@ -69,7 +67,6 @@ def main():
         shutil.copyfile(extension / f'icon-{size}.png', args.export / f'callisto-icon-{size}.png')
     for name in ('callisto-mark-512.png', 'callisto-mark-blue-512.png'):
         shutil.copyfile(brand / name, args.export / name)
-    shutil.copyfile(brand / 'design.md', args.export / 'design.md')
     if args.font:
         from PIL import Image, ImageDraw, ImageFont
         board = Image.new('RGB', (1400, 840), '#f4f1ea')
@@ -79,7 +76,7 @@ def main():
         small_text = ImageFont.truetype(str(args.font), 17)
         draw.text((72, 48), 'Callisto', font=title, fill='#10171d')
         draw.text((74, 127), 'Orbital identity · browser extension', font=body, fill='#50616b')
-        icon = Image.open(brand / 'callisto-icon-512.png').convert('RGBA')
+        icon = Image.open(extension / 'icon-512.png').convert('RGBA')
         board.paste(icon, (72, 216), icon)
         draw.text((74, 752), 'Primary icon', font=body, fill='#10171d')
         draw.text((74, 787), 'Blue core. Warm orbit. A precise connection.', font=small_text, fill='#50616b')

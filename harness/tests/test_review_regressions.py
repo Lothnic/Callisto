@@ -16,7 +16,6 @@ from callisto.models.fake import FakeModel
 from callisto.web_server import start_server, task_queue, UI_TOKEN
 
 
-@pytest.mark.asyncio
 async def test_sidebar_requires_local_host_origin_and_credential():
     runner = await start_server(0)
     port = next(iter(runner.sites))._server.sockets[0].getsockname()[1]
@@ -42,7 +41,6 @@ async def test_sidebar_requires_local_host_origin_and_credential():
         await runner.cleanup()
 
 
-@pytest.mark.asyncio
 async def test_legacy_shell_alias_cannot_bypass_denial(fake_sidecar_client, monkeypatch):
     executed = []
     prompts = []
@@ -64,7 +62,6 @@ async def test_legacy_shell_alias_cannot_bypass_denial(fake_sidecar_client, monk
     assert executed == []
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_shell_timeout_and_cancellation_kill_children(tmp_path, monkeypatch, cancel):
@@ -84,7 +81,6 @@ async def test_shell_timeout_and_cancellation_kill_children(tmp_path, monkeypatc
     assert not (tmp_path / "survived").exists()
 
 
-@pytest.mark.asyncio
 async def test_recovery_answers_every_parallel_tool_call(fake_sidecar_client):
     class Model:
         count = 0
@@ -108,7 +104,6 @@ async def test_recovery_answers_every_parallel_tool_call(fake_sidecar_client):
               history=[{"role": "user", "content": "task"}], require_approval=False)
 
 
-@pytest.mark.asyncio
 async def test_final_answer_is_compacted_and_counted(fake_sidecar_client):
     class Model:
         sizes = []
@@ -125,7 +120,8 @@ async def test_final_answer_is_compacted_and_counted(fake_sidecar_client):
     history.extend({"role": "user", "content": "prior turn " + "x" * 1000} for _ in range(20))
     budget = BudgetTracker(max_cost=0, max_turns=0)
     model = Model()
-    await run("continue", model, fake_sidecar_client(), history=history, max_steps=1,
-              token_budget=3000, budget=budget, require_approval=False)
+    result = await run("continue", model, fake_sidecar_client(), history=history, max_steps=1,
+                       token_budget=3000, budget=budget, require_approval=False)
+    assert result == "Partial answer from prior work."
     assert len(model.sizes) == 2 and max(model.sizes) <= 3000
     assert budget.total_turns == 2

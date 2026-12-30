@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import Response, ToolCall
+from . import Response
 
 
 class FakeModel:
@@ -37,6 +37,3 @@ class FakeModel:
         resp = self._script[self._index]
         self._index += 1
         return resp
-
-    def reset(self) -> None:
-        self._index = 0

@@ -6,23 +6,16 @@
 //   add --no-sandbox envs as needed: CALLISTO_NO_SANDBOX=1
 //
 // Compare against agent-browser / Playwright MCP by hand on the same URLs.
-let Mini
-try {
-  ;({ Mini } = await import('../dist/index.js'))
-} catch {
-  console.error('tokens.mjs needs built JS. Run: npm --prefix packages/mini run build')
-  process.exit(1)
-}
+import { Mini } from '../dist/index.js'
 
 const urls = process.argv.slice(2)
 if (!urls.length) {
   console.error('usage: node scripts/tokens.mjs <url> [url...]')
   process.exit(1)
 }
-const chromeFlags = process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : []
 const approxTokens = (s) => Math.ceil(s.length / 4)
 
-const mini = await Mini.launch({ headless: true, chromeFlags })
+const mini = await Mini.launch({ headless: true })
 try {
   console.log(`${'URL'.padEnd(48)} ${'chars'.padStart(8)} ${'~tokens'.padStart(8)}`)
   for (const url of urls) {

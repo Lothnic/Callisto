@@ -19,7 +19,7 @@ test('sidecar retains the snapshot baseline across evaluations', { skip: !proces
     return response.result
   }
   try {
-    await call('launch', { headless: true, chromeFlags: process.env.CALLISTO_NO_SANDBOX ? ['--no-sandbox'] : [] })
+    await call('launch', { headless: true })
     const url = 'data:text/html,' + encodeURIComponent('<button>Go</button>')
     await call('eval', { code: `await page.goto(${JSON.stringify(url)}); return await page.accessibility.snapshot()` })
     const second = await call('eval', { code: 'return await page.accessibility.snapshot({diff:true})' })
