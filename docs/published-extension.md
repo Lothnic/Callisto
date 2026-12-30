@@ -1,10 +1,10 @@
 # Published Firefox and Zen add-on
 
 [Install Callisto Bridge from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/callisto/).
-On 16 November 2026, Mozilla's public API reports version **0.3.0** as public,
+On 30 December 2026, Mozilla's public API reports version **0.4.0** as public,
 with Firefox 140+ compatibility. The downloaded XPI matches Mozilla's SHA-256
 and contains Mozilla signature files. Its scripts and other assets matched
-source revision `70f3eef9f20198ec0e14f5432c06b6757b1d284a`; its manifest
+source revision `8df6ce1242fd3315e2ac4b4dfad58ebea6838a51`; its manifest
 matched after parsing JSON. The add-on ID
 remains `callisto-tab-bridge@lothnic.dev`.
 
@@ -18,16 +18,16 @@ Published extension **0.3.0** adds [Full browser control](full-browser-control.m
 automatic page attachment, hidden-tab activation and blank-tab navigation.
 Use the updated runtime to enable this mode; 0.2.0 does not expose it.
 
-The store version, **0.3.1**, adds the Callisto orbital icons for the toolbar
+Version **0.3.1** adds the Callisto orbital icons for the toolbar
 and add-on manager.
 The same icons are in `packages/firefox-rs/extension/` for the store listing.
 
-Version **0.4.0** in this repository reads and uses frames, closed shadow roots
+The store version, **0.4.0**, reads and uses frames, closed shadow roots
 and text inside web components, returns what an action changed, and keeps a tab
 shared when a page does not load. The [changelog](../CHANGELOG.md) has the full
-list. The store page shows which version is available. The add-on and the bridge
-can be updated in either order: the current bridge works with 0.3.1, and 0.4.0
-works with older bridges. The new features need both.
+list. The add-on and the bridge can be updated in either order: the current
+bridge works with 0.3.1, and 0.4.0 works with older bridges. The new features
+need both.
 
 ## Install and connect
 
@@ -61,5 +61,5 @@ capability negotiation in disposable Firefox/Zen profiles. Publication does
 not itself establish that those checks pass on every supported platform.
 
 Public metadata: [Mozilla add-on API](https://addons.mozilla.org/api/v5/addons/addon/callisto/).
-Verified 0.3.0 archive SHA-256:
-`a1f5eab7a7e141eafcd2384a1824e8133981c9c0e4e0a5f1485a097bb3633fde`.
+Verified 0.4.0 archive SHA-256:
+`d31bd08b51ce1e686bc1cf8617e1513d4edf2762caedde109eaf6725fb40dd0f`.
