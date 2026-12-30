@@ -22,6 +22,9 @@ Version **0.3.1** adds the Callisto orbital icons for the toolbar
 and add-on manager.
 The same icons are in `packages/firefox-rs/extension/` for the store listing.
 
+Version **0.5.0**, not published yet, gives agents
+[full access](full-browser-control.md) when you connect.
+
 The store version, **0.4.0**, reads and uses frames, closed shadow roots
 and text inside web components, returns what an action changed, and keeps a tab
 shared when a page does not load. The [changelog](../CHANGELOG.md) has the full
@@ -36,12 +39,13 @@ need both.
    [setup guide](getting-started.md). The website's source installer defaults
    to the Firefox/Zen bridge; Chromium Mini does not pair with this extension.
 3. Restart the agent's MCP connection, request `callisto_pair`, enter its code
-   in the extension and explicitly share a regular website tab.
+   in the extension. In 0.4.0, then choose **Enable full browser control** or
+   **Share this tab**.
 
 Installing the add-on alone does not install the runtime or provide a model.
-Optional browser access and network inspection remain separate permission
-grants. Firefox's protected pages, including addons.mozilla.org, cannot be
-shared under default browser settings. See [browser data handling](browser-data.md)
+The browser asks you to confirm the permissions. Network inspection is a
+separate grant. Firefox's protected pages, including addons.mozilla.org, cannot be
+used under default browser settings. See [browser data handling](browser-data.md)
 and [background work](background-work.md).
 
 For development, load `packages/firefox-rs/extension/manifest.json` through
@@ -56,7 +60,7 @@ the listed distribution channel. The repository's signing workflow uses
 `--channel unlisted` for self-distribution and does not update the public listing.
 
 Broader store-install and upgrade validation remains open. Test retained
-pairing, explicit sharing, optional permission prompts, browser restart and
+pairing, saved access, permission prompts, browser restart and
 capability negotiation in disposable Firefox/Zen profiles. Publication does
 not itself establish that those checks pass on every supported platform.
 

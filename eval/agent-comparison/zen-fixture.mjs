@@ -5,6 +5,7 @@ import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {createServer} from 'node:net';
+import {randomUUID} from 'node:crypto';
 const exec=promisify(execFile);
 const shellQuote=value=>"'"+value.replaceAll("'", "'\\''")+"'";
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -15,7 +16,8 @@ export class ZenFixture {
  constructor(client,{kind='zen',headless=kind==='firefox',promptBehavior,allowSystemAccess=false,extension='packages/firefox-rs/extension'}={}){this.client=client;this.extension=extension;this.kind=kind;this.headless=headless;this.promptBehavior=promptBehavior;this.allowSystemAccess=allowSystemAccess;this.extensionVersion=0;}
  async call(name,args={}){if(name==='callisto_browser'&&args.action?.startsWith('fixture_'))return this.fixtureControl(args);return value(await this.client.callTool({name,arguments:args},{timeout:45000}));}
  async request(path,data,method){const response=await fetch(this.driverURL+path,{method:method??(data?'POST':'GET'),headers:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(30000)});const result=await response.json();if(!response.ok)throw Error(result.value?.message||'WebDriver request failed');return result.value;}
- async start(url){
+ // With `person`, the add-on stays as it is and nothing is set up: a test does what a person does.
+ async start(url,{person=false}={}){
   this.url=url;
   const base=this.kind==='zen'?join(homedir(),'.var/app/app.zen_browser.zen/cache'):join(homedir(),'snap/firefox/common');
   await mkdir(base,{recursive:true,mode:0o700});
@@ -31,11 +33,20 @@ export class ZenFixture {
    await writeFile(this.binary,'#!/bin/sh\ncp -- "$XAUTHORITY" '+shellQuote(auth)+'\nchmod 600 '+shellQuote(auth)+'\nexec flatpak run --socket=x11 --nosocket=wayland --env=DISPLAY="$DISPLAY" --env=XAUTHORITY='+shellQuote(auth)+' --env=MOZ_ENABLE_WAYLAND=0 --env=GDK_BACKEND=x11 app.zen_browser.zen "$@"\n',{mode:0o700});
    for(const name of ['application.ini','platform.ini'])await copyFile(join(location,'files/zen',name),join(this.directory,name));
   }
+  if(person){
+   const id=randomUUID();this.settingsURL=`moz-extension://${id}/options.html`;
+   this.prefs={'extensions.webextOptionalPermissionPrompts':false,'extensions.webextensions.uuids':JSON.stringify({'callisto-tab-bridge@lothnic.dev':id})};
+   await this.openBrowser();
+   const archive=join(this.directory,'extension.xpi');
+   await exec('python3',['-c','import pathlib,sys,zipfile\nwith zipfile.ZipFile(sys.argv[2],"w") as z:\n for p in pathlib.Path(sys.argv[1]).iterdir():z.write(p,p.name)',resolve(this.extension),archive]);
+   await this.request(`/session/${this.session}/moz/addon/install`,{path:archive,temporary:true});
+   return this;
+  }
   await this.openBrowser();await this.installExtension(true);await this.share();return this;
  }
  async openBrowser(){
   const args=['-no-remote','-profile',this.profile];if(this.headless)args.push('-headless');
-  const options={args,prefs:{'zen.welcome-screen.seen':true,'browser.shell.checkDefaultBrowser':false,'privacy.userContext.enabled':true}};if(this.binary)options.binary=this.binary;
+  const options={args,prefs:{'zen.welcome-screen.seen':true,'browser.shell.checkDefaultBrowser':false,'privacy.userContext.enabled':true,...this.prefs}};if(this.binary)options.binary=this.binary;
   const created=await this.request('/session',{capabilities:{alwaysMatch:{browserName:'firefox',webSocketUrl:true,...(this.promptBehavior?{unhandledPromptBehavior:this.promptBehavior}:{}),'moz:firefoxOptions':options}}});this.session=created.sessionId;this.capabilities=created.capabilities;this.endpoint=created.capabilities.webSocketUrl;
   // Zen can expose an internal empty-workspace placeholder as the initial
   // WebDriver context after restart. Create a genuine owned tab explicitly.

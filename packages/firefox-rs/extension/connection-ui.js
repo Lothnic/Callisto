@@ -5,19 +5,22 @@
  function render(){
   if(!state)return;
   const count=state.shared_tabs,tasks=state.background_tasks;
-  byId('connection-title').textContent=state.connected&&state.full_access?'Full browser control active':state.connected&&tasks.length?(tasks.every(t=>t.paused)?'Background work paused':'Background control active'):state.connected?(count===1?'One tab shared':count?`${count} tabs shared`:'Connected · no tab shared'):state.reconnecting?'Reconnecting to runtime':'Runtime not connected';
-  byId('connection-copy').textContent=state.connected&&state.full_access?'Agents can activate, create and control website tabs without asking you to share each one. They may change browser focus. Stop releases pages and turns this mode off.':state.connected&&tasks.length?'Task control stays with its agent window. View pauses it first. Sharing or preparing another tab releases current shares.':state.connected?(count?'Sharing or preparing this tab replaces current shares. Foreground shares must stay active in their window.':document.body.dataset.surface==='popup'?'Share this tab, or enable full browser control below.':'Share a page from its context menu, or enable full browser control below.'):state.paired?'Start the Callisto MCP server. Saved pairing will reconnect; tab access and full browser mode are not restored automatically.':'Start Callisto in your agent, then enter its pairing code below.';
+  const [title,copy]=!state.connected?(state.paired?
+     ['Reconnecting to runtime','Start your agent, and Callisto connects by itself. Your choice of access stays.']:
+     ['Runtime not connected','Start Callisto in your agent, then enter its pairing code below.']):
+   state.full_access?['Agents have full access','They can open and use tabs, read and change websites you are signed in to, and use cookies, history, bookmarks and downloads. An action already sent may finish after you stop.']:
+   tasks.length?[tasks.every(t=>t.paused)?'Background work paused':'Background control active','The agent can use only the tab in its window. View pauses it first.']:
+   count?[count===1?'Agents can use one tab':`Agents can use ${count} tabs`,'Keep a shared tab active in its window while an agent uses it.']:
+   ['Connected · agents have no access','Allow full access, or limit agents to one tab below.'];
+  byId('connection-title').textContent=title;byId('connection-copy').textContent=copy;
   byId('pair-form').hidden=!!state.paired;
-  byId('full-mode-section').hidden=!state.connected;
+  byId('access-actions').hidden=!state.connected;
   if(byId('share'))byId('share').disabled=!state.connected||busy;
   if(byId('background-start'))byId('background-start').disabled=!state.connected||busy;
   renderTasks(tasks);
   byId('stop').disabled=!count&&!tasks.length&&!state.full_access&&!requestingFull;byId('pair').disabled=busy;byId('forget').disabled=!state.paired||busy;
-  byId('full-mode').disabled=!state.connected||(busy&&!state.full_access);
-  byId('full-mode').textContent=state.full_access?'Disable full browser control':'Enable full browser control';
-  byId('full-mode').setAttribute('aria-pressed',String(!!state.full_access));
-  byId('full-mode-state').textContent=state.full_access?'On · until Stop or connection loss':'Off · share tabs individually';
-  for(const key of ['navigation','browser','network','containers'])byId(key+'-state').textContent=state.permissions[key]?'Enabled':'Not granted';
+  byId('full-mode').hidden=!!state.full_access;byId('full-mode').disabled=busy;
+  for(const key of ['navigation','network','containers'])byId(key+'-state').textContent=state.permissions[key]?'Enabled':'Not granted';
  }
  function renderTasks(tasks){
   const signature=JSON.stringify(tasks);if(signature===taskRevision)return;taskRevision=signature;
@@ -40,27 +43,31 @@
  }
  async function refresh(){const stamp=++revision;try{const next=await browser.runtime.sendMessage({type:'ui-status'});if(stamp!==revision)return;if(typeof next?.connected!=='boolean')throw Error('Extension state unavailable. Reload the extension and try again.');state=next;render();}catch(error){if(stamp===revision)notice(error.message,true);}}
  async function perform(work){if(busy)return;busy=true;render();try{const result=await work();if(result?.message?.startsWith('Error:'))throw Error(result.message.slice(7));notice(result?.message||'Updated.');}catch(error){notice(error.message,true);}finally{busy=false;await refresh();}}
- byId('pair-form').addEventListener('submit',event=>{event.preventDefault();const code=byId('code').value.trim();if(!/^127\.0\.0\.1:\d{1,5}#[0-9a-f]{64}$/.test(code)){notice('Use the complete pairing code from Callisto, beginning with 127.0.0.1:',true);byId('code').focus();return;}void perform(()=>browser.runtime.sendMessage({type:'pair',code}));});
+ const fullAccess={origins:['<all_urls>'],permissions:['tabs','cookies','bookmarks','history','downloads','sessions','tabHide']};
+ const send=async message=>{const result=await browser.runtime.sendMessage(message);if(result?.message?.startsWith('Error:'))throw Error(result.message.slice(7));return result;};
+ // The browser shows its question only if it is asked first, directly in the click.
+ // It may close the popup meanwhile. The background then finishes without it.
+ function allowFull(first){
+  const intent=++accessIntent,asked=browser.permissions.request(fullAccess);requestingFull=true;
+  asked.catch(()=>{});
+  void perform(async()=>{try{
+   await first?.();
+   const granted=await asked;
+   if(intent!==accessIntent)return {message:'Cancelled. Agents have no access.'};
+   if(!granted)return {message:'The browser did not get your permission, so agents have no full access. You can allow it later, or share one tab.'};
+   return await send({type:'full-access',enabled:true});
+  }finally{requestingFull=false;}});
+ }
+ byId('pair-form').addEventListener('submit',event=>{event.preventDefault();if(busy)return;const code=byId('code').value.trim();if(!/^127\.0\.0\.1:\d{1,5}#[0-9a-f]{64}$/.test(code)){notice('Use the complete pairing code from Callisto, beginning with 127.0.0.1:',true);byId('code').focus();return;}allowFull(()=>send({type:'pair',code,full:true}));});
+ byId('full-mode').addEventListener('click',()=>{if(!busy)allowFull(()=>send({type:'allow-full'}));});
  byId('background-start')?.addEventListener('click',()=>perform(async()=>{if(!(await browser.permissions.request({permissions:['tabs']})))return {message:'Tab management was not granted. The tab stays where it is.'};return browser.runtime.sendMessage({type:'background-share'});}));
  byId('share')?.addEventListener('click',()=>perform(()=>browser.runtime.sendMessage({type:'share'})));
  // Revocation stays available even while another operation is pending.
  byId('stop').addEventListener('click',async()=>{accessIntent++;requestingFull=false;try{notice((await browser.runtime.sendMessage({type:'stop'})).message);}catch(error){notice(error.message,true);}await refresh();});
- byId('full-mode').addEventListener('click',()=>{
-  const intent=++accessIntent;
-  if(state?.full_access){void (async()=>{try{notice((await browser.runtime.sendMessage({type:'full-access',enabled:false})).message);}catch(error){notice(error.message,true);}await refresh();})();return;}
-  requestingFull=true;
-  void perform(async()=>{try{
-   const granted=await browser.permissions.request({origins:['<all_urls>'],permissions:['tabs','cookies','bookmarks','history','downloads','sessions','tabHide']});
-   if(intent!==accessIntent)return {message:'Full browser control was cancelled.'};
-   if(!granted)return {message:'Browser access was not granted. Full browser control stays off.'};
-   return await browser.runtime.sendMessage({type:'full-access',enabled:true});
-  }finally{requestingFull=false;}});
- });
  byId('forget').addEventListener('click',()=>perform(()=>browser.runtime.sendMessage({type:'forget'})));
  byId('settings')?.addEventListener('click',()=>browser.runtime.openOptionsPage());
  function permission(id,request,success){byId(id).addEventListener('click',()=>perform(async()=>{const granted=await browser.permissions.request(request);if(!granted)return {message:'Permission was not granted. Existing access is unchanged.'};return typeof success==='function'?success():{message:success};}));}
  permission('allow',{origins:['<all_urls>']},'Navigation allowed. Share the tab again to use it.');
- permission('full',{origins:['<all_urls>'],permissions:['tabs','cookies','bookmarks','history','downloads','sessions']},'Browser access enabled.');
  permission('network',{origins:['<all_urls>'],permissions:['webRequest','webRequestBlocking']},'Network access enabled. The agent must start a capture with explicit origins.');
  permission('containers',{permissions:['cookies']},()=>browser.runtime.sendMessage({type:'enable-containers'}));
  window.addEventListener('focus',refresh);setInterval(()=>{if(!document.hidden)void refresh();},1500);void refresh();

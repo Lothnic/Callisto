@@ -67,10 +67,11 @@ register an MCP entry for a supported host; see [the setup guide](getting-starte
    For Zen Flatpak, copy the entire extension folder to an accessible location
    such as Downloads first. Keep the CSS and JavaScript files together.
 3. Ask your agent for `callisto_pair`, enter that code in the extension and connect.
-4. Open the intended test page and choose **Share this tab**. Optional navigation,
-   browser and network permissions are separate and explained in the extension.
+4. Confirm the permissions that the browser asks for. Agents then have
+   [full access](full-browser-control.md). To give less, use **Limit agents to
+   one tab** in the popup.
 5. Start with the Example Domain task in the setup guide, using a test account or
-   dedicated profile. Finish with **Stop sharing**.
+   dedicated profile. Finish with **Stop agent access**.
 
 Trusted native input requires an explicitly supplied loopback BiDi endpoint in a
 deliberately debug-enabled browser. Do not restart a personal browser merely to
@@ -79,7 +80,7 @@ still works without remote debugging.
 
 ## Recover and report a problem
 
-After extension disconnect, browser restart or tab loss, share the intended tab
+Full access stays on after a restart; a single shared tab must be shared
 again. After a relay restart, a surviving MCP proxy preserves trusted-input intent
 and refuses further input until trusted mode is explicitly enabled again or
 explicitly disabled. Interrupted writes are never replayed. Inspect the page
@@ -87,7 +88,7 @@ before retrying: an already-dispatched action may have finished.
 
 `doctor` checks package files and private state-directory permissions. It does
 not start a relay, read pairing credentials or claim to have tested a live
-connection. The extension shows actual connection and shared-tab state.
+connection. The extension shows the actual connection and access.
 
 Include the alpha version, OS/browser/host versions, doctor output, reproduction
 steps, expected/actual behavior and redacted errors. Screenshots, DOM, HAR and

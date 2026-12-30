@@ -83,7 +83,7 @@ try {
   // Sharing ends in every frame.
   const last=ref((await call('snapshot')).text,'Subscribe');
   await call('close');
-  await assert.rejects(call('click',{ref:last}),/No tab shared/);
+  await assert.rejects(call('click',{ref:last}),/no access to a tab/);
   assert.deepEqual(await heard(),[]);
   console.log(`PASS frames in ${fixture.kind} ${fixture.capabilities.browserVersion}`);
 } finally {

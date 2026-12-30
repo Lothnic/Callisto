@@ -20,18 +20,19 @@ existing Chromium CDP target is also available when remote debugging is already
 enabled; see the [Mini attachment guide](packages/mini/README.md#attach-directly-to-an-existing-debug-enabled-chromium-tab).
 
 The Firefox/Zen bridge now offers optional trusted BiDi input under the same
-shared-tab lease, stable snapshot continuation and diffs, scoped API inspection
+tab lease, stable snapshot continuation and diffs, scoped API inspection
 and session-backed GET/HEAD replay, plus private failure/interruption evidence.
-Trusted input requires a deliberately debug-enabled browser; ordinary sharing
-still defaults to DOM input. See [Zen runtime usage](docs/zen-advanced-runtime.md).
+Trusted input requires a deliberately debug-enabled browser; the default is
+DOM input. See [Zen runtime usage](docs/zen-advanced-runtime.md).
 
 The Zen bridge supports a user-prepared agent window while you work in another
 window. Preparation may focus it once; background execution pauses if it comes
 forward. See [background work and verified limits](docs/background-work.md).
 
-Extension 0.3.0 or later adds [Full browser control](docs/full-browser-control.md):
-opt in once to let agents select, activate, create and attach to website tabs
-without sharing each one manually.
+From add-on version 0.5.0, connecting gives your agents
+[full access](docs/full-browser-control.md) to website tabs, cookies, history,
+bookmarks and downloads. **Stop agent access** ends it. The popup can also limit
+agents to one tab.
 
 Callisto is experimental. Its Playwright-shaped API is a subset, not a drop-in
 replacement for Playwright. An experimental connection to an existing Chromium

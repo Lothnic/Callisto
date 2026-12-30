@@ -11,8 +11,8 @@ for the shared launcher, packages, signing setup and current release gates.
 ## Existing tabs: extension bridge
 
 The bridge defaults to DOM input. `callisto_input` can explicitly enable trusted
-BiDi input for the same shared-tab lease, using a loopback debugging endpoint.
-Stop sharing then revokes both paths, with no silent fallback. This requires a
+BiDi input for the same tab, using a loopback debugging endpoint.
+**Stop agent access** then revokes both paths, with no silent fallback. This requires a
 debug-enabled browser; it cannot upgrade a normal process automatically. See
 [unified input, API inspection and evidence](../../docs/zen-advanced-runtime.md).
 
@@ -23,9 +23,9 @@ only; same-window inactive tabs and minimized windows remain unsupported.
 
 `callisto-firefox-tab-mcp` is intended to work with a Firefox or Zen browser
 that is already running, using its current profile, tabs and logged-in sessions.
-It does not start, close or restart the browser. You choose the existing tab to
-share using a Firefox WebExtension; the agent can access that tab while it is
-active. The bridge exposes page actions, navigation and optional browser-wide controls,
+It does not start, close or restart the browser. A Firefox WebExtension connects
+it; agents then have [full access](../../docs/full-browser-control.md) to website
+tabs, or to one tab if you choose that. The bridge exposes page actions, navigation and optional browser-wide controls,
 plus pairing, release and connection status. This path is a prototype.
 
 Build it from this directory:
@@ -51,10 +51,9 @@ absolute path to the built binary:
 For normal use, install [Callisto Bridge from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/callisto/)
 and follow the [bridge installer and host setup](../../docs/getting-started.md).
 The store add-on remains installed across browser restarts. Ask your agent for
-the `pair` operation, enter the code in the popup and choose **Connect runtime**.
-Open a regular website and choose **Share this tab**, or enable
-[Full browser control](../../docs/full-browser-control.md) for automatic tab
-selection, activation and creation. **Stop sharing** releases agent tabs.
+the `pair` operation, enter the code in the popup, choose **Connect and allow full
+access** and confirm the permissions. In versions before 0.5.0, connect and then
+choose **Enable full browser control**. **Stop agent access** ends the access.
 
 For development, open `about:debugging` → **This Firefox** → **Load Temporary
 Add-on** and select `extension/manifest.json` from this directory. Temporary
@@ -96,31 +95,30 @@ feature returns false for that feature. Reload the extension after upgrading
 and check the flags before relying on newer actions.
 
 The agent can call `callisto_status` to check whether the bridge is connected,
-sharing and on the active tab without reading the page.
+has access and is on the active tab without reading the page.
 
 For sandboxed Zen Flatpak installations, the browser may not be able to read
 extension files in your project directory. If the popup or Preferences page is
 blank, copy the entire `extension` directory into `~/Downloads` and load that
 copy's `manifest.json` instead. Reload or copy it again when developing changes.
 As an alternative to the toolbar popup, open the extension's Preferences page
-from `about:addons` to pair, then right-click the desired web page and select
-**Share this tab with Callisto**. The toolbar badge says `ON` while sharing.
-Built-in browser pages and the new-tab page cannot be shared.
+from `about:addons` to pair. The toolbar badge says `ALL` with full access and
+`ON` when only single tabs are shared. Built-in browser pages and the new-tab page
+cannot be used.
 
 The local Claude Code setup for this checkout can be registered with
 `claude mcp add --scope local --transport stdio callisto-zen -- /absolute/path/to/callisto-firefox-tab-mcp`.
 For Codex, register the same binary with
 `codex mcp add callisto-zen -- /absolute/path/to/callisto-firefox-tab-mcp`,
 then restart the MCP servers in the host so its tools are loaded. Ask the agent
-to check `callisto_status`. With browser access enabled, it can list and select
-an existing tab; without it, share a regular page from the extension first.
+to check `callisto_status`.
 The MCP executable automatically starts or connects to a persistent local Rust
 relay. Pair the browser once using `callisto_pair`; the extension remembers the
 credential and reconnects automatically. Later Codex and Claude MCP sessions
-reuse that relay, without pasting another code. A browser or relay reconnect
-clears tab sharing; with browser access already granted, the agent can select
-an existing tab again. **Stop sharing** releases every shared tab and keeps
-the browser paired. **Forget browser pairing** removes the credential from
+reuse that relay, without pasting another code. Full access returns
+after a reconnect, but each agent starts without a tab again; a single shared tab
+must be shared again. **Stop agent access** releases every tab, keeps the browser
+paired and holds until you allow access again. **Forget browser pairing** removes the credential from
 this extension and disconnects it.
 
 Relay state is stored in `$XDG_STATE_HOME/callisto/firefox` (default
@@ -143,7 +141,7 @@ replaying them, and reconnects with the same pairing credential.
 Each MCP connection has an independent session with its own tab, frame selection
 and navigation state. A tab can belong to only one session. Selection, tab close
 and window close reject targets owned by another session. Disconnect and
-`callisto_close` release only that client's tab. The toolbar's Stop sharing
+`callisto_close` release only that client's tab. **Stop agent access**
 releases every session; the popup reports the number of shared tabs. Ordinary
 actions are serialized; a human handoff releases that operation lock so other
 sessions can proceed. Input still requires the target to be active in its window.
@@ -157,21 +155,21 @@ exchange. Forgetting it in the extension removes that copy, not the relay's
 credential. To invalidate the relay credential too, stop the relay and remove
 its private `pairing.json` file, then start again and pair once.
 
-To keep sharing through page navigation, click **Allow navigation** in the
-extension and approve the browser's optional permission prompt. This grants the
-extension access to data on **all websites**, not just the shared tab. Callisto's
-bridge still sends actions only to the explicitly shared active tab. Share the
+If you limit agents to one tab, choose **Allow navigation** to keep that tab
+shared when it opens another page. This grants the
+extension access to data on **all websites**, but the
+bridge still sends actions only to the shared tab. Share the
 tab again after granting permission. The agent may then use `callisto_navigate`
 for HTTP(S) URLs and wait until `callisto_status` reports `ready: true` before
 taking a new snapshot. Without that permission, navigation revokes sharing.
-Restricted browser pages still cannot be shared. You can remove the optional
+You can remove the optional
 permission in the browser's add-on settings; doing so stops continuous sharing.
 
 The pairing credential authorizes this browser connection to the local relay. Treat
 it as a secret and enter it only into the extension. The process listens on
-loopback, and the extension requests access to the explicitly selected tab via
-`activeTab`; it does not grant blanket access to all tabs. The agent can read
-and change the shared page with your account's privileges. Stopping sharing is
+loopback. With full access, agents can read and change any website with your
+account's privileges. With a single shared tab, the extension uses `activeTab`
+for that tab only. Stopping is
 best effort: an action already dispatched can still complete. A timed-out action
 may have completed; inspect the page before retrying.
 
@@ -287,10 +285,8 @@ its URL loads; attachment retries that transition for up to eight seconds.
 
 ## Browser-wide access
 
-Click **Enable browser access** in the extension and approve the Firefox
-permission prompt to allow the connected agent to manage the browser. This is
-broader than sharing one tab: it grants access to all website content, tabs,
-cookies, bookmarks, history and downloads. The extension saves the
+Full access covers all website content, tabs, cookies, bookmarks, history and
+downloads. You confirm the Firefox permission prompt once, when you connect. The extension saves the
 pairing credential across MCP sessions. Use **Forget browser pairing** to disconnect the
 extension; `callisto_close` releases the controlled page but leaves the paired
 connection and browser-wide permission available. Remove permissions through
@@ -299,7 +295,7 @@ the add-on settings when needed.
 `callisto_browser` provides these actions:
 
 - `tabs_list`, `tab_select`, `tab_create`, `tab_close`. Selecting a tab also
-  shares and focuses it. Creation accepts `cookie_store_id` to preserve a
+  makes it the active tab of its window. Creation accepts `cookie_store_id` to preserve a
   chosen Firefox container; tab listings include each tab's cookie store.
   Without an explicit store, new tabs inherit the controlled tab's store.
   `window_create` creates an explicitly requested window labelled `[Callisto]`.
@@ -352,20 +348,20 @@ on Continue with agent, with a configurable 1–120 second timeout. The default 
 50 seconds, because several hosts end a tool call after 60. Input is
 blocked in that document while the banner is pending. Confirmation is not proof
 that the requested step succeeded; inspect afterward. Navigation can interrupt
-the handoff. Stop sharing removes the banner and rejects the wait. The banner
+the handoff. Stop agent access removes the banner and rejects the wait. The banner
 is page UI, not a browser-chrome security boundary. A disposable Firefox test
 confirms it with a WebDriver click; a real user's production workflow remains
 to be validated.
 
 MCP cancellation notifications are consumed while a tool is running. Cancellation
-revokes sharing and releases the owning client's lease before returning an
+releases the owning client's lease before returning an
 error. Already dispatched actions may still have completed; inspect before
 retrying. Queued requests can also cancel before acquiring the operation lock.
 Transport tests cover queue cancellation, pending request cleanup and revocation.
 
 This is **not browse parity**. The extension transport has no arbitrary Playwright
 `execute`, protected secret store or full Playwright execution. Trusted input is
-opt-in through a debug-enabled BiDi endpoint under the same shared-tab lease.
+opt-in through a debug-enabled BiDi endpoint for the same tab.
 Optional network inspection and scoped blocking/redirects are available; see the
 [advanced runtime guide](../../docs/zen-advanced-runtime.md). The snapshot is a limited
 DOM view; it includes open and closed shadow roots but omits some text. A list
@@ -406,9 +402,9 @@ untrusted network.
 The [advanced runtime guide](../../docs/zen-advanced-runtime.md) covers the explicit
 `zen-bidi`/`firefox-bidi` trusted-input experiment, targeted observations,
 `callisto_network`, `callisto_trace`, HAR/PNG exports and benchmark limitations.
-The standalone `zen-bidi` path is separate: the extension's Stop sharing button
+The standalone `zen-bidi` path is separate: the extension's Stop agent access button
 does not revoke that server. The extension bridge's `callisto_input` mode does
-honor Stop sharing.
+honor Stop agent access.
 Network unit tests run with `node --test tests/extension-network.test.cjs`.
 
 `cargo test --locked` tests the transport and pairing. Run

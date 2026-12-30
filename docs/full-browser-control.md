@@ -1,40 +1,60 @@
 # Full browser control
 
-Extension **0.3.0** adds an opt-in mode for agents that need to switch between
-website tabs without asking you to share each one. Install version 0.3.0 or
-later from Mozilla Add-ons. Use the matching updated local runtime and restart
-the agent's MCP connection so it loads the new browser-tool schema.
+From add-on version 0.5.0, connecting the add-on gives your agents full access.
+They can use all website tabs, and you do not share tabs one by one.
 
-## Enable
+## Connect
 
-1. Connect the extension to your local runtime using its pairing code.
-2. In the popup or connection settings, choose **Enable full browser control**.
-3. Approve the requested website and browser permissions, including hidden-tab
-   management. The toolbar badge changes to **ALL** and the popup shows
-   **Full browser control active**.
+1. Ask your agent for the Callisto pairing code.
+2. Open the Callisto popup, paste the code and choose **Connect and allow full
+   access**.
+3. Confirm the permissions that the browser asks for. The toolbar badge changes
+   to **ALL**.
 
-The mode lasts until Stop, Disable, connection loss or extension reload.
-Sharing a single tab or preparing background work also switches back to the
-existing scoped mode. Broader optional browser API permissions remain granted;
-disable those permissions or forget pairing to revoke that access as well.
+Full access stays on after the browser, the add-on or the local runtime restarts.
+**Stop agent access** ends it for every agent, also after a restart, until you
+choose **Allow full access** again. The permissions themselves remain with the
+add-on; remove them in the browser's add-on settings.
+
+A misled agent can reach everything that you can: each site where you are signed
+in, cookies, history, bookmarks and downloads. Web pages can contain text that
+tries to mislead agents. Use a separate browser profile for work that must not
+touch your accounts.
+
+If you connected with an earlier version, choose **Allow full access** once after
+the update. In versions 0.3.0 to 0.4.0, choose **Enable full browser control**
+after connecting; those versions turn it off when the connection is lost.
+
+## Give less access
+
+Open **Limit agents to one tab** in the popup and choose **Share only this tab**.
+Agents can then use that tab only. **Allow navigation** keeps it shared when it
+opens another page. The choice holds until you allow full access again.
+[Background work](background-work.md) also limits the agent to one tab, in a
+separate window.
 
 ## What agents can do
 
 - List tabs and windows exposed by the browser extension APIs.
+- Open a page in a tab of their own. An agent that has no tab yet gets a new one
+  when it navigates, so your page stays open.
 - Activate existing tabs across windows, restore minimized windows and show
   hidden tabs when the browser exposes them. Pinned tabs can be selected.
-- Select and attach to a website tab without a separate Share gesture.
+- Select and attach to a website tab.
 - Create tabs in a chosen window or create a new window. Website tabs are
   attached automatically in full mode; their default cookie session is inherited
   from the selected tab. Optional agent containers still use a separate login.
 - Create blank tabs and load an HTTP(S) URL into them by ID.
-- Read and act on the selected page. With no selected tab, page tools adopt the
-  active website tab; otherwise they reactivate their selected tab when needed.
+- Read and act on the selected page. With no selected tab, page tools other than
+  navigate use the tab you have open, unless another agent uses it.
 - Transfer a tab from another agent session by selecting it. The previous
   session's lease is revoked before the new session receives page control.
 
-Full mode may change browser focus. Use [prepared background work](background-work.md)
-when you want the agent to stay in a separate, unfocused window.
+Agents can switch the active tab of a window. They do not bring that window forward,
+except to show a hidden tab or a minimized window, or with `tab_activate` and
+`window_create`. Two agents that work in one window switch its tab back and
+forth. Use [prepared background work](background-work.md) to keep an agent in a
+separate, unfocused window.
 
 Example calls:
 
@@ -58,7 +78,7 @@ Agents cannot enable the mode through a tool call; it is a user control.
 
 ## Browser limits
 
-Full mode removes Callisto's per-page Share step. Firefox-protected pages such
+Firefox-protected pages such
 as `about:addons` and addons.mozilla.org still cannot be read through content
 scripts under default browser settings. `tab_activate` can focus such an existing
 tab without claiming that its content is readable. Zen may omit inactive workspace

@@ -17,6 +17,20 @@ async function refScope(){
 }
 let sharingIntent = 0;
 let fullBrowserAccess = false;
+// What the person chose last: 'full', 'limited' to tabs they share, or 'off' after Stop.
+// Undefined for a pairing from before 0.5.0, until they choose.
+let access;
+let backgroundSetup = false;
+function setAccess(choice) {
+  access = choice;
+  storageWrites = storageWrites.then(() => choice === undefined ? browser.storage.local.remove('callistoAccess') : browser.storage.local.set({callistoAccess:choice})).catch(() => {});
+}
+// Turns full access on when the person has allowed it and nothing narrower is in use.
+async function ensureFullAccess() {
+  const idle = () => access === 'full' && paired && !fullBrowserAccess && !backgroundSetup && [...sessions.values()].every(session=>session.target===null);
+  if (!idle() || !(await browser.permissions.contains(fullControlPermissions)) || !idle()) return;
+  await setFullBrowserAccess(true);
+}
 const networkInspector = createNetworkInspector(browser);
 function savePairing(code) {
   const write = storageWrites.then(() => code === null ? browser.storage.local.remove('callistoPairing') : browser.storage.local.set({callistoPairing:code}));
@@ -56,7 +70,9 @@ async function pair(code) {
       try {
         await savePairing(code);
         if (attempt !== pairAttempt || socket !== ws) { rejectPair(new Error('Pairing was cancelled.')); return; }
-        rememberedCode = code; retryDelay = 1000; paired = true; resolvePair();
+        rememberedCode = code; retryDelay = 1000; paired = true;
+        await ensureFullAccess().catch(()=>{});
+        resolvePair();
       } catch (error) { rejectPair(error); ws.close(); }
       return;
     }
@@ -73,19 +89,24 @@ browser.runtime.onMessage.addListener(async message => {
   try {
     if (message.type === 'ui-status') {
       const shared=[...sessions.values()].filter(session=>session.selected!==null);
-      const [navigation,full,network,settings]=await Promise.all([
-        browser.permissions.contains({origins:['<all_urls>']}),browser.permissions.contains(fullBrowserPermissions),
+      const [navigation,network,settings]=await Promise.all([
+        browser.permissions.contains({origins:['<all_urls>']}),
         browser.permissions.contains({origins:['<all_urls>'],permissions:['webRequest','webRequestBlocking']}),browser.storage.local.get('callistoAgentContainersEnabled')]);
       return {connected:paired && socket?.readyState===WebSocket.OPEN,paired:!!rememberedCode,reconnecting:!!rememberedCode && !paired,shared_tabs:shared.length,full_access:fullBrowserAccess,
         background_tasks:[...sessions.values()].map(s=>s.background).filter(Boolean),
-        permissions:{navigation,browser:full,network,containers:settings.callistoAgentContainersEnabled===true}};
+        permissions:{navigation,network,containers:settings.callistoAgentContainersEnabled===true}};
     }
-    if (message.type === 'pair') { await pair(message.code); return {message:'Connected. Open the desired tab and click Share this tab.'}; }
-    if (message.type === 'full-access') return await setFullBrowserAccess(message.enabled===true);
-    if (message.type === 'share') return {message:await share()};
+    if (message.type === 'pair') { if(message.full===true)setAccess('full'); await pair(message.code); return {message:'Connected.'}; }
+    if (message.type === 'allow-full') { setAccess('full'); await ensureFullAccess(); return {}; }
+    if (message.type === 'full-access') { setAccess(message.enabled===true?'full':'off'); return await setFullBrowserAccess(message.enabled===true); }
+    if (message.type === 'share') { setAccess('limited'); return {message:await share()}; }
     if(message.type==='background-share'){
       if(!(await browser.permissions.contains({permissions:['tabs']})))throw new Error('Allow background tab management first.');
-      const work=share(),intent=sharingIntent;await work;if(intent!==sharingIntent)throw new Error('Sharing stopped during background setup.');const result=await sessions.get(0).startBackground(undefined,{allowWindowSetup:true});
+      let result;backgroundSetup=true;
+      try{
+        const work=share(),intent=sharingIntent;await work;if(intent!==sharingIntent)throw new Error('Sharing stopped during background setup.');
+        result=await sessions.get(0).startBackground(undefined,{allowWindowSetup:true});
+      }finally{backgroundSetup=false;}
       return {message:result.paused?'Agent window prepared. Return to your other window to start.':'Working in the background. Keep the agent window unminimized.'};
     }
     if(message.type==='background-control'){
@@ -94,9 +115,9 @@ browser.runtime.onMessage.addListener(async message => {
       if(message.action==='pause'){await task.pauseBackground('paused');return {message:'Task paused. Its tab remains reserved.'};}
       if(message.action==='resume'){await task.resumeBackground();return {message:'Task resumed in the background.'};}
       if(message.action==='view'){await task.viewBackground();return {message:'Task paused for viewing. Resume from your other window.'};}
-      if(message.action==='take-back'){await task.stop();return {message:'Automation stopped. Your tab and window remain open.'};}
+      if(message.action==='take-back'){await task.stop();await ensureFullAccess();return {message:'Automation stopped. Your tab and window remain open.'};}
     }
-    if (message.type === 'stop') { await stop(); return {message:'Sharing stopped. Browser pairing is still connected.'}; }
+    if (message.type === 'stop') { setAccess('off'); await stop(); return {message:'Stopped. Agents have no access until you allow it again.'}; }
     if (message.type === 'enable-containers') {
       if(!(await browser.permissions.contains({permissions:['cookies']})))throw new Error('Cookie permission is needed for agent containers.');
       await browser.storage.local.set({callistoAgentContainersEnabled:true});
@@ -106,6 +127,7 @@ browser.runtime.onMessage.addListener(async message => {
       pairAttempt++; rememberedCode = null;
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       await savePairing(null);
+      setAccess(undefined);
       await stop(); paired = false; if (socket) socket.close(); socket = null;
       return {message:'Pairing forgotten. Connect again to authorize this browser.'};
     }
@@ -115,18 +137,8 @@ browser.windows.onFocusChanged.addListener(id=>{for(const session of sessions.va
 browser.tabs.onRemoved.addListener(id=>{void forgetNamedTab(id).catch(()=>{});for(const session of sessions.values())session.removed(id);});
 browser.tabs.onUpdated.addListener((id,change)=>{for(const session of sessions.values())session.updated(id,change);});
 browser.permissions.onRemoved.addListener(permissions=>{if(fullBrowserAccess&&(permissions.origins?.includes('<all_urls>')||permissions.permissions?.some(p=>fullControlPermissions.permissions.includes(p))))void stop();if(permissions.permissions?.some(p=>['webRequest','webRequestBlocking'].includes(p)) || permissions.origins?.includes('<all_urls>'))networkInspector.revoke();for(const session of sessions.values())session.permissionsRemoved(permissions);});
-browser.menus.create({id:'callisto-share', title:'Share this tab with Callisto', contexts:['page']});
-browser.menus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== 'callisto-share' || !tab?.id) return;
-  try {
-    const [active] = await browser.tabs.query({active:true,currentWindow:true});
-    if (active?.id !== tab.id) throw new Error('The selected tab is not active.');
-    await share(tab.id);
-  } catch (error) {
-    await browser.browserAction.setBadgeText({text:'!'});
-    console.error('Callisto could not share the tab:', error);
-  }
-});
+// Firefox can close the popup while it asks for permissions, so do not rely on the popup.
+browser.permissions.onAdded.addListener(()=>{void ensureFullAccess().catch(()=>{});});
 
 // A script in a cross-origin frame cannot see whether the page covers the frame.
 // It asks the script in the parent document, through a port of its own.
@@ -144,8 +156,9 @@ browser.runtime.onConnect.addListener(port=>{
   });
 });
 
-// Restore only the connection; never restore access to a previously shared tab.
-browser.storage.local.get('callistoPairing').then(saved => {
+// Restore the connection and full access, but never a single shared tab.
+browser.storage.local.get(['callistoPairing','callistoAccess']).then(saved => {
+  access ??= saved.callistoAccess;
   if (typeof saved.callistoPairing === 'string' && !socket && !rememberedCode) {
     rememberedCode = saved.callistoPairing;
     void pair(rememberedCode).catch(() => reconnectLater());
@@ -156,17 +169,17 @@ const sessions = new Map();
 function newManual(){sessions.set(0,createSession());}
 newManual();
 async function setFullBrowserAccess(enabled){
-  if(!enabled){await stop();return {message:'Full browser control stopped. Tab access released.'};}
+  if(!enabled){await stop();return {message:'Stopped. Agents have no access until you allow it again.'};}
   const intent=++sharingIntent,connection=socket;
   if(!paired || connection?.readyState!==WebSocket.OPEN)throw new Error('Connect the runtime first.');
-  if(!(await browser.permissions.contains(fullControlPermissions)))throw new Error('Allow browser access and hidden-tab management before enabling full browser control.');
+  if(!(await browser.permissions.contains(fullControlPermissions)))throw new Error('Allow the permissions that the browser asks for, then try again.');
   if(intent!==sharingIntent || socket!==connection || !paired)throw new Error('Full browser control was cancelled.');
   await stop(false,false);
   if(intent!==sharingIntent || socket!==connection || !paired)throw new Error('Full browser control was cancelled.');
   fullBrowserAccess=true;
   await browser.browserAction.setBadgeText({text:'ALL'}).catch(()=>{});
   if(intent!==sharingIntent || !fullBrowserAccess || socket!==connection || !paired)throw new Error('Full browser control was cancelled.');
-  return {message:'Full browser control enabled. Agents can select, create and control website tabs. Stop turns this mode off.'};
+  return {message:'Agents can now use your browser. Stop ends their access.'};
 }
 async function stop(reset=false,invalidate=true){
   if(invalidate)sharingIntent++;
@@ -187,6 +200,8 @@ async function executeCommand(request,connection){
     if(id!==0)sessions.delete(id);
     return {released:true};
   }
+  if(access==='off' && !['status','release'].includes(request.method))throw new Error('The person stopped agent access. Ask them to open the Callisto extension and choose Allow full access.');
+  await ensureFullAccess();
   const manual=sessions.get(0);
   if(id!==0&&request.method==='status'&&(!session||session.target===null)&&manual.target!==null)return manual.executeCommand(request,connection);
   if(id!==0 && request.method!=='status' && (!session || session.target===null) && manual.target!==null){
@@ -202,8 +217,19 @@ async function executeCommand(request,connection){
   }
   const budget = request.method === 'run' ? 50000 : request.method==='demonstrate' ? 125000 : request.method === 'extract' ? 35000 : request.method === 'page' && JSON.parse(request.value ?? '{}').action==='wait_for' ? Math.min(20000,JSON.parse(request.value).timeout_ms ?? 5000) : 10000;
   const deadline=Date.now()+budget;
-  if(fullBrowserAccess && !session.background && !['status','browser','release','input_validate'].includes(request.method))await session.prepareFullAccess(connection);
+  if(fullBrowserAccess && !session.background && !['status','browser','release','input_validate'].includes(request.method)){
+    const url=session.target===null?firstPage(request):null;
+    if(url)return session.openPage(url,request,connection,deadline);
+    await session.prepareFullAccess(connection);
+  }
   return session.executeCommand(request,connection,deadline);
+}
+// The page that a command opens before it does anything else.
+function firstPage(request){
+  if(request.method==='navigate')return webUrl(request.value);
+  if(!['run','batch'].includes(request.method))return null;
+  const value=JSON.parse(request.value),step=(request.method==='run'?value.steps:value)?.[0];
+  return step?.action==='navigate'?webUrl(step.url):null;
 }
 function createSession(){
 let selected = null;
@@ -212,6 +238,7 @@ let ownership = 0;
 let ready = false;
 let unreadable = false; // The tab shows a page that no add-on can enter, such as a failed load.
 let continuous = false;
+let opened = false; // The tab was made for a page that may not have replaced about:blank yet.
 let selectedFrame = 0;
 let frameStale = false;
 let frames = new Map(); // Frames with a page script: frame id to the number that starts their refs.
@@ -239,18 +266,33 @@ async function prepareFullAccess(connection){
   if(!fullBrowserAccess||socket!==connection||!paired)throw new Error('Full browser control stopped.');
   if(selected===null){
     const [tab]=await browser.tabs.query({active:true,currentWindow:true});context.guard(owner);
-    if(!tab)throw new Error('No active tab. Use callisto_browser tab_select or tab_create.');
-    await claimTab(tab.id,owner);
-    await activateBrowserTab(tab.id,context,owner);
-    await share(tab.id,owner);
-  }else await activateBrowserTab(selected,context,owner);
+    if(!tab)throw new Error('No active tab. Use navigate to open a page, or browser tab_select.');
+    if([...sessions.values()].some(other=>other!==context&&other.target===tab.id))throw new Error('Another agent uses the active tab. Use navigate to open a page in your own tab, or browser tab_select.');
+    await showBrowserTab(tab.id,context,owner);
+    try{await share(tab.id,owner);}
+    catch(error){
+      if(!/Missing host permission/.test(error.message))throw error;
+      throw new Error('The active tab shows a page that does not allow add-ons. Use navigate to open a page in a new tab, or browser tab_select.');
+    }
+  }else await showBrowserTab(selected,context,owner);
+}
+// Without a tab of its own, an agent opens a new one instead of replacing the page the person is on.
+async function openPage(url,request,connection,deadline){
+  const owner=ownership;
+  const tab=await browser.tabs.create({url,active:true});context.guard(owner);
+  if(!fullBrowserAccess||socket!==connection||!paired)throw new Error('Full browser control stopped.');
+  selected=tab.id;ready=false;unreadable=false;continuous=true;opened=true;generation++;
+  // The events of a fast page can come before the browser reports the new tab.
+  if((await browser.tabs.get(tab.id)).status==='complete')void restorePage(tab.id);
+  if(request.method==='navigate')return {navigationStarted:true,feedback:{tab_id:tab.id,frame_id:0,url,ready:false,needs_observation:true}};
+  return executeCommand({...request,opened:true},connection,deadline);
 }
 async function stop(keepBackground=false) {
   const previous = selected;
   if(!keepBackground)backgroundTask=null;
   const revoked=leaseKey;leaseKey=String(++nextLease);
   if(socket?.readyState===WebSocket.OPEN && previous!==null)socket.send(JSON.stringify({type:'lease_revoked',lease_id:revoked}));
-  selected = null; reserved = null; selectedFrame = 0; frameStale = false; forgetFrames(); ready = false; unreadable = false; continuous = false; generation++; ownership++;
+  selected = null; reserved = null; selectedFrame = 0; frameStale = false; forgetFrames(); ready = false; unreadable = false; continuous = false; opened = false; generation++; ownership++;
   networkInspector.release(context);
   await browser.browserAction.setBadgeText({text:fullBrowserAccess?'ALL':[...sessions.values()].some(s=>s.target!==null)?'ON':''}).catch(() => {});
   if (previous !== null) {
@@ -296,7 +338,7 @@ async function share(tabId,expectedOwner,{keepBackground=false}={}) {
   ready = true;
   continuous = hasSiteAccess;
   await browser.browserAction.setBadgeText({text:fullBrowserAccess?'ALL':'ON'}).catch(() => {});
-  return 'Connected. This tab is shared; click Stop sharing to revoke access.';
+  return 'Connected. This tab is shared; Stop agent access revokes it.';
   } catch (error) {
     if (stamp === generation && reserved === tab.id) {
       reserved = null;
@@ -439,11 +481,15 @@ async function restorePage(id) {
   restoring = stamp;
   try {
     if (!(await browser.permissions.contains({origins:['<all_urls>']}))) throw new Error('Website permission was removed.');
+    if (opened) {
+      if ((await browser.tabs.get(id)).url === 'about:blank') return;
+      if (stamp !== generation) return;
+    }
     await browser.tabs.executeScript(id,{file:'/content.js',runAt:'document_end'});
     const reply = await browser.tabs.sendMessage(id,{type:'ping',ref_scope:await refScope()},{frameId:0});
     if (stamp !== generation || selected !== id || socket !== connection || !paired) return;
     frames.set(0,reply?.ref_scope ?? null);
-    ready = true;unreadable = false;
+    ready = true;unreadable = false;opened = false;
   } catch (error) {
     if (stamp !== generation || selected !== id) return;
     if (!/Missing host permission/.test(error.message)) { await stop(); return; }
@@ -471,7 +517,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     return browserControl(args, context, owner);
   }
   await checkBackground(owner);
-  if (chosen === null) throw new Error('No tab shared. Open the desired tab and click Share this tab in the Callisto extension.');
+  if (chosen === null) throw new Error('Agents have no access to a tab. Ask the person to open the Callisto extension and choose Allow full access, or share a tab there.');
   if (request.method === 'network') {
     const args=JSON.parse(request.value);
     if(args.action==='start'){
@@ -601,17 +647,17 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
           passage = await executeCommand({ method: 'page', value: JSON.stringify(step) }, connection, deadline);
         } else if (step.action === 'extract') {
           extraction = await executeCommand({ method: 'extract', value: JSON.stringify(step) }, connection, deadline);
-        } else if (step.action === 'navigate') command = { method: 'navigate', value: step.url };
+        } else if (step.action === 'navigate') {
+          if (!(request.opened && completed === 0)) await executeCommand({ method: 'navigate', value: step.url }, connection, deadline);
+          if (!ready) await waitReady(chosen, owner, connection, deadline);
+        }
         else if (step.action === 'scroll') command = { method: 'page', value: JSON.stringify({ ...step, action: 'scroll' }) };
         else if (/^(fill|click|submit|select|check|hover|drag)(_(ref|role))?$/.test(step.action)) {
           const method = step.action.split('_')[0];
           command = { method: 'page', value: JSON.stringify({ ...step, action: method }) };
         } else if (step.action === 'press') command = { method: 'page', value: JSON.stringify({ action: 'press', key: step.key }) };
         else throw new Error('Unsupported run step.');
-        if (command) {
-          await executeCommand(command, connection, deadline);
-          if (step.action === 'navigate' && !ready) await waitReady(chosen, owner, connection, deadline);
-        }
+        if (command) await executeCommand(command, connection, deadline);
         if (Date.now() >= deadline) throw new Error('Command deadline exceeded.');
         completed++;
       } catch (error) {
@@ -628,7 +674,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     };
   }
   if (request.method === 'batch') {
-    return executeCommand({method:'run',value:JSON.stringify({steps:JSON.parse(request.value),snapshot:true})},connection,deadline);
+    return executeCommand({method:'run',opened:request.opened,value:JSON.stringify({steps:JSON.parse(request.value),snapshot:true})},connection,deadline);
   }
   if (!['snapshot','click','fill','submit','navigate','page','input_prepare','input_validate'].includes(request.method)) throw new Error('Unsupported action.');
   if(request.method==='input_validate' && JSON.parse(request.value).lease_id!==leaseKey)throw new Error('Trusted input lease was revoked.');
@@ -645,7 +691,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   if (Date.now() >= deadline) throw new Error('Command deadline exceeded; inspect before retrying.');
   if (owner !== ownership || chosen !== selected || socket !== connection) throw new Error('Tab sharing changed before the action.');
   if (request.method === 'navigate') {
-    if (!continuous || !(await browser.permissions.contains({origins:['<all_urls>']}))) throw new Error('Navigation needs the optional website permission. Choose Allow navigation in the extension, then share the tab again.');
+    if (!continuous || !(await browser.permissions.contains({origins:['<all_urls>']}))) throw new Error('Navigation needs access to websites. Ask the person to choose Allow full access in the Callisto extension.');
     const url = new URL(request.value);
     if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw new Error('Only HTTP(S) URLs without credentials are supported.');
     let sameDocument = false;
@@ -681,6 +727,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     if(backgroundTask&&reason==='The shared tab is not visible.'){
       await pauseBackground('needs_attention');throw new Error('needs_attention: The agent document is hidden. Use View to inspect it, then resume from your other window.');
     }
+    if(fullBrowserAccess&&reason==='The shared tab is not visible.')throw new Error(reason+' Another window may cover it. Use browser tab_activate to bring it forward.');
     throw new Error(reason);
   }
   if(result.value?.feedback)result.value.feedback={...result.value.feedback,tab_id:chosen,frame_id:frame,ready};
@@ -689,7 +736,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
 }
 
   Object.assign(context,{
-    stop,share,executeCommand,startBackground,pauseBackground,resumeBackground,viewBackground,checkBackground,claimTab,prepareFullAccess,
+    stop,share,executeCommand,startBackground,pauseBackground,resumeBackground,viewBackground,checkBackground,claimTab,prepareFullAccess,openPage,
     async focusChanged(id){
       if(!backgroundTask)return;
       if(!backgroundTask.paused&&backgroundTask.windowId===id)await pauseBackground('viewing');
