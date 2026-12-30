@@ -5,7 +5,7 @@ import {BrowseFixture} from './browse-fixture.mjs';
 import {HostSession} from './host-session.mjs';
 import {runCodexHost} from './codex-host.mjs';
 import {runOpenCodeHost,runOpenCodePreflight,closeOpenCodeHome,OPENCODE_MODEL,OPENCODE_VARIANT} from './opencode-host.mjs';
-import {tasks,applyOracles,evaluate} from './real-world-tasks.mjs';
+import {tasks as pilot,heldout,applyOracles,evaluate} from './real-world-tasks.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,mkdir,writeFile,readFile,copyFile,rm,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -26,6 +26,9 @@ if(hostName==='opencode'&&toolProfile!=='compact')throw Error('The OpenCode adap
 const engines=(process.env.BENCH_ENGINES||'zen,browse').split(',');
 if(new Set(engines).size!==engines.length||engines.some(e=>!['zen','browse'].includes(e)))throw Error('BENCH_ENGINES must select zen and/or browse');
 if(!Number.isInteger(repetitions)||repetitions<1||repetitions>3)throw Error('Repetitions must be 1–3');
+const taskSet=process.env.BENCH_TASK_SET||'pilot';
+if(!['pilot','heldout'].includes(taskSet))throw Error('BENCH_TASK_SET must be pilot or heldout');
+const tasks=taskSet==='heldout'?heldout:pilot;
 const requestedTasks=process.env.BENCH_TASKS?.split(',');
 const unknownTasks=requestedTasks?.filter(id=>!tasks.some(task=>task.id===id))||[];
 if(unknownTasks.length)throw Error(`Unknown task IDs: ${unknownTasks.join(', ')}. Available: ${tasks.map(t=>t.id).join(', ')}`);
@@ -69,7 +72,7 @@ async function run(engine,task,round){
  const policy='Complete this read-only public website task using ONLY the browser MCP tools. You must inspect the live page; do not answer from memory. You choose your own observations, selectors and actions. Do not use HTTP/API clients, fetch, network replay, files, shell, other agents, or non-browser tools. Browser DOM evaluation is allowed for text extraction, but must not make network requests. Do not visit API endpoints. Do not sign in, create accounts, post messages, buy, or change account settings. Do not solve CAPTCHAs or bypass access challenges; report them. You may follow links, use site search and recover from errors. Stay on the task site. Maximum 30 browser calls. Verify all requested facts and finish with JSON {"answer":"concise answer covering every requested fact","evidence":[{"url":"source page URL","quote":"a short exact supporting quote you observed in browser output"}]}. Evidence quotes must be copied exactly from an observation. Do not claim success when blocked.';
  const serverName=engine==='zen'?'zen':'browser',nativeTool=toolProfile==='compact'||engine==='browse'?(engine==='zen'?'callisto':'execute'):null;
  const exposedTool=hostName==='opencode'?`${serverName}_${nativeTool}`:nativeTool;
- const backend=engine==='zen'?`You control the owned Zen tab using Callisto in ${inputMode} input mode. Navigation starts loading; read a fresh snapshot before using refs. You may use run, batches, targeted observations, extraction and supported explicit waits. Do not enable or change input mode. ${toolProfile==='compact'?`Use the ${exposedTool} tool with op and args. op=help returns one operation contract on demand.`:''}`:`Use browse ${browse.apiMode==='tab'?`tab ${browse.tab}; pass tab: ${browse.tab} to continue in the owned starting tab`:`session ${browse.session}`}. Its execute tool provides a Playwright-style page interface. Choose what text to return to yourself, and verify it.${hostName==='opencode'?` The tool is named ${exposedTool} in this host.`:''}`;
+ const backend=engine==='zen'?`You control the owned Zen tab using Callisto in ${inputMode} input mode. You may use run, batches, targeted observations, extraction and supported explicit waits. Do not enable or change input mode. ${toolProfile==='compact'?`Use the ${exposedTool} tool with op and args. op=help returns one operation contract on demand.`:''}`:`Use browse ${browse.apiMode==='tab'?`tab ${browse.tab}; pass tab: ${browse.tab} to continue in the owned starting tab`:`session ${browse.session}`}. Its execute tool provides a Playwright-style page interface. Choose what text to return to yourself, and verify it.${hostName==='opencode'?` The tool is named ${exposedTool} in this host.`:''}`;
  const prompt=policy+'\n'+backend+'\nStart URL: '+task.start+'\nTask: '+task.instruction;
  let host;const started=performance.now();
  try{if(hostName==='opencode')host=await runOpenCodeHost({cwd,socket:session.path,schema,model,variant:effort,serverName,toolName:nativeTool,prompt,timeout:180000,home:opencodeHome});else host=await runCodexHost({cwd,socket:session.path,schema,model,effort,prompt,timeout:180000});}finally{await session.close();}
@@ -97,13 +100,14 @@ try{
   await writeFile(join(root,'preflight-opencode.json'),JSON.stringify({...opencodePreflight,home:opencodeHome.home},null,2)+'\n',{mode:0o600});
   if(opencodePreflight.status!=='passed')throw Error('OpenCode model preflight blocked: '+(opencodePreflight.provider_error?opencodePreflight.provider_error.type+': '+opencodePreflight.provider_error.message:`exit ${opencodePreflight.code}`));
  }
- const [pypi,github,holidays]=await Promise.all([oracle('https://pypi.org/pypi/httpx/json'),oracle('https://api.github.com/repos/microsoft/TypeScript/issues/1'),oracle('https://www.gov.uk/bank-holidays.json')]);
+ if(taskSet==='heldout')oracles={written_at:'2026-12-30',sources:'Named beside each task in real-world-tasks.mjs'};
+ else{const [pypi,github,holidays]=await Promise.all([oracle('https://pypi.org/pypi/httpx/json'),oracle('https://api.github.com/repos/microsoft/TypeScript/issues/1'),oracle('https://www.gov.uk/bank-holidays.json')]);
  oracles={captured_at:new Date().toISOString(),pypi:{version:pypi.info.version,requires_python:pypi.info.requires_python},github:{title:github.title,state:github.state,author:github.user.login,url:github.html_url},holidays:holidays.scotland.events.filter(e=>e.date.startsWith('2027')&&/summer|andrew/i.test(e.title)),sources:['https://pypi.org/pypi/httpx/json','https://api.github.com/repos/microsoft/TypeScript/issues/1','https://www.gov.uk/bank-holidays.json']};
  if(previous){
   for(const key of ['pypi','github','holidays'])if(JSON.stringify(oracles[key])!==JSON.stringify(previous.oracles[key]))throw Error('Official oracle facts changed; refusing to resume across different answers');
   oracles=previous.oracles;
  }
- applyOracles(oracles);
+ applyOracles(oracles);}
  console.error('Starting isolated profiles for '+engines.join(', ')+'…');
  if(engines.includes('zen')){
   client=await new MCPClient(runtime,[],environment).initialize({name:hostName==='opencode'?'opencode':'codex-mcp-client',version:'benchmark'});zen=new ZenFixture(client);await zen.start(origin+'/');if(inputMode==='synthetic-dom')await zen.call('callisto_input',{action:'disable'});
