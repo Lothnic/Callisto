@@ -149,6 +149,11 @@ try{
   assert.equal((await call('dialog',{action:'accept',text:'accepted once'})).handled,true);
   assert.equal(await fixture.script('return fact.textContent'),'accepted once');await call('dialog',{action:'stop'});
  });
+ await check('a page that does not load keeps the tab shared',async()=>{
+  const failed=await call('navigate',{url:'http://127.0.0.1:1/'});assert.match(failed.page.error,/did not load/);
+  await assert.rejects(()=>call('snapshot'),/still shared/);
+  assert.match((await call('navigate',{url})).page.text,/"/);
+ });
  await check('stale refs and facility captures expire when sharing stops',async()=>{
   await call('close');assert.equal((await call('status')).sharing,false);
   const refused=await client.callTool({name:'callisto_click',arguments:{ref:sourceRef}});assert(refused.isError);

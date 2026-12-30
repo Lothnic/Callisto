@@ -250,6 +250,17 @@ try {
     ['listitem "2 of 2"','link "2"','link "Nested"','link "Old"','link "New"']);
   assert.deepEqual(await linesOf('<table><tr><td>Price</td><td></td><td><button>Buy</button></td></tr></table>'),['cell "Price"','cell ""','button "Buy"']);
   assert.match((await linesOf(`<li>${'word '.repeat(60)}<a href="#">word</a></li>`))[0],/^listitem "word/);
+  // Text inside web components is read like the rest of the page.
+  await page.evaluate(()=>{
+    document.body.innerHTML='<h1>Browser support</h1><x-table><span slot="note">Slotted note</span></x-table><p>After</p>';
+    const root=document.querySelector('x-table').attachShadow({mode:'open'});
+    root.innerHTML='<style>p{color:red}</style><p>Firefox 71 <b>supported</b></p><p hidden>Secret draft</p><div>Note: <em><slot name="note"></slot></em></div><x-cell style="display:block"></x-cell>';
+    root.querySelector('x-cell').attachShadow({mode:'open'}).innerHTML='Nested <i>cell</i>';
+  });
+  assert.deepEqual((await act({action:'read'})).text.split(/\n+/),['Browser support','Firefox 71 supported','Note: Slotted note','Nested cell','After']);
+  assert.equal((await act({action:'read',query:'firefox 71'})).found,true);
+  assert.equal((await act({action:'wait_for',text:'nested cell',timeout_ms:500})).matched,true);
+  assert.equal((await act({action:'find',query:'Slotted'})).matches.length,1);
   // Neither end of this drag is visible while the other one is.
   await page.evaluate(()=>{
     document.body.innerHTML='<div style="height:100px;overflow:auto"><button>Source</button><div style="height:1000px"></div><button>Destination</button></div><form><input aria-label="Field"><input type="image" alt="Send image" width="20" height="20"></form>';

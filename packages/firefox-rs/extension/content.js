@@ -466,6 +466,35 @@
     if (action === 'fill' && (el.readOnly || el.getAttribute('aria-readonly') === 'true')) throw new Error('Target is not editable.');
     return el;
   }
+  // innerText that also covers shadow roots, which it leaves out.
+  function renderedText(scope) {
+    const mixed=new Set();
+    const mark=root=>{
+      for(const el of [...(root.nodeType===Node.ELEMENT_NODE?[root]:[]),...root.querySelectorAll('*')]){
+        if(!shadow(el) && el.tagName!=='SLOT')continue;
+        for(let node=el;node && !mixed.has(node);node=node.parentElement||node.getRootNode()?.host)mixed.add(node);
+        if(shadow(el))mark(shadow(el));
+      }
+    };
+    if(!scope)return undefined;
+    mark(scope);
+    const read=(node,parent)=>{
+      if(node.nodeType===Node.TEXT_NODE)return getComputedStyle(parent).visibility==='visible'?node.textContent.replace(/\s+/g,' '):'';
+      if(node.nodeType!==Node.ELEMENT_NODE || !displayed(node))return '';
+      const inline=/^(inline|contents)/.test(getComputedStyle(node).display);
+      let text;
+      if(!mixed.has(node))text=node.innerText ?? '';
+      else {
+        const assigned=node.tagName==='SLOT'?node.assignedNodes({flatten:true}):[];
+        const children=assigned.length?assigned:(shadow(node) ?? node).childNodes;
+        text=[...children].map(child=>read(child,node)).join('').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n');
+      }
+      return inline || !text.trim()?text:`\n${text.replace(/^\n+|\n+$/g,'')}\n`;
+    };
+    // innerText of an element that is not displayed is its source, such as a style sheet.
+    const displayed=el=>getComputedStyle(el).display!=='none';
+    return mixed.size?read(scope).trim():scope.innerText;
+  }
   function waitFor(args, commandDeadline) {
     const timeout = args.timeout_ms ?? 5000;
     if (!Number.isInteger(timeout) || timeout < 100 || timeout > 20000) throw new Error('wait_for timeout_ms must be an integer from 100 to 20000.');
@@ -498,12 +527,12 @@
         if (bySelector) {
           const matches = queryDeep(document,args.selector);
           if (byText) {
-            matched = matches.some(el => visible(el) && (el.innerText ?? '').toLowerCase().includes(needle));
+            matched = matches.some(el => visible(el) && (renderedText(el) ?? '').toLowerCase().includes(needle));
           } else {
             const el = matches[0];
             matched = state === 'attached' ? !!el : state === 'detached' ? !el : state === 'visible' ? !!el && visible(el) : !el || !visible(el);
           }
-        } else matched = (document.body?.innerText || '').toLowerCase().includes(needle) === ['visible','attached'].includes(state);
+        } else matched = (renderedText(document.body) || '').toLowerCase().includes(needle) === ['visible','attached'].includes(state);
         if (matched) return finish();
         timer = setTimeout(check, Math.min(50, Math.max(0, deadline - Date.now())));
       };
@@ -530,7 +559,7 @@
       [scope] = matches;
     }
     const source = {url:location.href,title:withoutTitleMarker(document.title)};
-    const rendered = scope?.innerText;
+    const rendered = renderedText(scope);
     if (typeof rendered !== 'string') throw new Error('This scope does not expose rendered text.');
     let start = 0;
     if (args.query !== undefined) {
@@ -579,7 +608,7 @@
           item[name] = Number.isFinite(number) ? number : null;
         } else item[name] = text.slice(0, 300);
       }
-      if (spec.include_text) item._text = clean(row.innerText).slice(0, 500);
+      if (spec.include_text) item._text = clean(renderedText(row)).slice(0, 500);
       out.push(item);
     }
     let has_next = false;
@@ -706,7 +735,7 @@
           return {value:{completed:true,synthetic:true,defaultBrowserBehavior:false}};
         }
         if (args.action === 'text' || args.action === 'find') {
-          const text = document.body.innerText;
+          const text = renderedText(document.body);
           if (args.action === 'text') return {value:{text:text.slice(0,30000),totalChars:text.length,truncated:text.length>30000}};
           if (typeof args.query !== 'string' || !args.query || args.query.length>200) throw new Error('query is required (1–200 characters).');
           const matches = []; let offset = 0;

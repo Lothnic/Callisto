@@ -52,7 +52,7 @@ pub fn advertised(full: &Value, profile: Profile) -> Value {
     }));
     json!([{
         "name":"callisto",
-        "description":"Control an already shared Firefox/Zen tab with {op,args}. Start with snapshot for controls or read for exact text: {op:'read',args:{query:'phrase'}}. Use run for dependent actions and verify a write in the same run with {action:'wait_for',selector:'#confirmation',text:'Saved'}. Navigate and actions return the page or its changes with usable refs; do not snapshot after each one. Use help with args.op only when needed. Check status for connection problems; pair is for setup. Inspect before retrying an uncertain write.",
+        "description":"Control an already shared Firefox/Zen tab with {op,args}. Start with snapshot for controls or read for exact text: {op:'read',args:{query:'phrase'}}. Combine dependent actions and verify a write in one run: {op:'run',args:{steps:[{action:'fill',ref:'ax-1',value:'x'},{action:'submit',ref:'ax-1'},{action:'wait_for',selector:'#confirmation',text:'Saved'}]}}. Navigate and actions return the page or its changes with usable refs; do not snapshot after each one. Args: click|hover|submit {ref}; fill|select {ref,value}; check {ref,checked}; press {key}; wait {ms}; navigate {url}; snapshot {query?,selector?,diff?}; read {query?,selector?}; extract {selector,fields:{name:'css'}}; browser {action:'tabs_list'} or {action:'tab_select'|'tab_close',tab_id}. {role,name} can replace ref. Use help with args.op only for other operations. Check status for connection problems; pair is for setup. Inspect before retrying an uncertain write.",
         "inputSchema":{
             "type":"object",
             "properties":{
@@ -153,7 +153,7 @@ mod tests {
         let compact = advertised(&full, Profile::Compact);
         assert_eq!(compact.as_array().unwrap().len(), 1);
         assert_eq!(compact[0]["name"], "callisto");
-        assert!(compact.to_string().len() < 1800);
+        assert!(compact.to_string().len() < 2400);
         assert!(compact.to_string().len() * 8 < full.to_string().len());
         assert_eq!(advertised(&full, Profile::Full), full);
     }

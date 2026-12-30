@@ -210,6 +210,7 @@ let selected = null;
 let generation = 0;
 let ownership = 0;
 let ready = false;
+let unreadable = false; // The tab shows a page that no add-on can enter, such as a failed load.
 let continuous = false;
 let selectedFrame = 0;
 let frameStale = false;
@@ -249,7 +250,7 @@ async function stop(keepBackground=false) {
   if(!keepBackground)backgroundTask=null;
   const revoked=leaseKey;leaseKey=String(++nextLease);
   if(socket?.readyState===WebSocket.OPEN && previous!==null)socket.send(JSON.stringify({type:'lease_revoked',lease_id:revoked}));
-  selected = null; reserved = null; selectedFrame = 0; frameStale = false; forgetFrames(); ready = false; continuous = false; generation++; ownership++;
+  selected = null; reserved = null; selectedFrame = 0; frameStale = false; forgetFrames(); ready = false; unreadable = false; continuous = false; generation++; ownership++;
   networkInspector.release(context);
   await browser.browserAction.setBadgeText({text:fullBrowserAccess?'ALL':[...sessions.values()].some(s=>s.target!==null)?'ON':''}).catch(() => {});
   if (previous !== null) {
@@ -373,6 +374,7 @@ async function waitReady(tabId, owner, connection, commandDeadline=Date.now()+80
   const deadline = Math.min(Date.now()+8000,commandDeadline);
   while (!ready) {
     if (selected !== tabId || owner !== ownership || socket !== connection || !paired) throw new Error('Tab sharing was revoked while waiting for the page.');
+    if (unreadable) throw new Error('The page did not load, or it does not allow add-ons. The tab is still shared: navigate to try again or to open another page.');
     if (Date.now() >= deadline) throw new Error('The shared page did not become ready within 8 seconds; inspect before retrying.');
     await new Promise(resolve=>setTimeout(resolve,25));
   }
@@ -418,7 +420,7 @@ async function parentPoint({frame,x,y,deadline}){
   return browser.tabs.sendMessage(tabId,{type:'frame-point',frame,x,y,deadline},{frameId:info.parentFrameId});
 }
 function documentChanged(){
-  selectedFrame=0;frameStale=false;forgetFrames();ready=false;generation++;
+  selectedFrame=0;frameStale=false;forgetFrames();ready=false;unreadable=false;generation++;
   if(!continuous)void stop();
 }
 // While a page loads, Firefox also reports pushState and hash changes as "loading".
@@ -441,8 +443,15 @@ async function restorePage(id) {
     const reply = await browser.tabs.sendMessage(id,{type:'ping',ref_scope:await refScope()},{frameId:0});
     if (stamp !== generation || selected !== id || socket !== connection || !paired) return;
     frames.set(0,reply?.ref_scope ?? null);
-    ready = true;
-  } catch (error) { if (stamp === generation && selected === id) await stop(); }
+    ready = true;unreadable = false;
+  } catch (error) {
+    if (stamp !== generation || selected !== id) return;
+    if (!/Missing host permission/.test(error.message)) { await stop(); return; }
+    // Website permission is still there, so the agent can go to another page.
+    // The events of a failed load can arrive after the next page began to load.
+    const tab = await browser.tabs.get(id).catch(()=>null);
+    if (stamp === generation && selected === id && tab?.status === 'complete') unreadable = true;
+  }
   finally { if (restoring === stamp) restoring = null; }
 }
 
@@ -632,7 +641,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
   const target = await browser.tabs.get(chosen);
   const [active] = await browser.tabs.query({active:true,windowId:target.windowId});
   if (!active || active.id !== chosen) throw new Error('The shared tab is not active. Return to it before continuing.');
-  if (!ready) await waitReady(chosen,owner,connection,deadline);
+  if (!ready && !(unreadable && request.method==='navigate')) await waitReady(chosen,owner,connection,deadline);
   if (Date.now() >= deadline) throw new Error('Command deadline exceeded; inspect before retrying.');
   if (owner !== ownership || chosen !== selected || socket !== connection) throw new Error('Tab sharing changed before the action.');
   if (request.method === 'navigate') {
@@ -642,7 +651,7 @@ async function executeCommand(request, connection, deadline = Date.now()+10000) 
     let sameDocument = false;
     try { const current = new URL(active.url); current.hash=''; const target=new URL(url.href);target.hash='';sameDocument=current.href===target.href && active.url!==url.href; } catch {}
     if (owner !== ownership || chosen !== selected || socket !== connection) throw new Error('Tab sharing changed before navigation.');
-    selectedFrame=0;frameStale=false;forgetFrames();ready=false;generation++;
+    selectedFrame=0;frameStale=false;forgetFrames();ready=false;unreadable=false;generation++;
     try { await browser.tabs.update(chosen,{url:url.href}); }
     catch (error) { if(chosen===selected && generation===stamp+1)ready=true;throw error; }
     if (sameDocument && chosen===selected && generation===stamp+1)ready=true;
