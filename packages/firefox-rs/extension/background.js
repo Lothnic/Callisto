@@ -446,9 +446,11 @@ async function restorePage(id) {
     ready = true;unreadable = false;
   } catch (error) {
     if (stamp !== generation || selected !== id) return;
+    if (!/Missing host permission/.test(error.message)) { await stop(); return; }
     // Website permission is still there, so the agent can go to another page.
-    if (/Missing host permission/.test(error.message)) unreadable = true;
-    else await stop();
+    // The events of a failed load can arrive after the next page began to load.
+    const tab = await browser.tabs.get(id).catch(()=>null);
+    if (stamp === generation && selected === id && tab?.status === 'complete') unreadable = true;
   }
   finally { if (restoring === stamp) restoring = null; }
 }
