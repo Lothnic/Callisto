@@ -95,9 +95,8 @@ provider returned HTTP 429 during the approved availability preflight.
 | `demonstrate` | Start a human interaction recording, show the handoff banner, and return the recording after trusted confirmation. Cancellation/revocation stops capture. No automatic replay. |
 | `browser` named tabs | `tab_name` associates `tab_name` with `tab_id`; `tab_resolve` retrieves it. Select/activate/close accept the name. Local mappings are verified against an extension-owned per-tab sessions token, preventing stale browser IDs from selecting another tab. Closed handles are removed. |
 
-Named tabs add the optional Firefox `sessions` permission to browser access.
-Approve the updated **Enable browser access** grant to use them. This is separate
-from host tool-profile selection and from Full browser control. Browser-protected
+Named tabs need the Firefox `sessions` permission, which is part of
+[full access](full-browser-control.md). Browser-protected
 pages and existing input-mode restrictions still apply.
 
 Console/prompt subscriptions are context-scoped and bounded. Lease invalidation

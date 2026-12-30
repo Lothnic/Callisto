@@ -36,13 +36,23 @@ async function activateBrowserTab(id,session,owner){
   session.guard(owner);session.assertAvailable(id);
   let tab=await browser.tabs.get(id);session.guard(owner);
   if(tab.hidden){
-    if(!browser.tabs.show)throw new Error('Enable Full browser control to show hidden tabs (tabHide permission).');
+    if(!browser.tabs.show)throw new Error('Showing hidden tabs needs full access. Ask the person to choose Allow full access in the Callisto extension.');
     await browser.tabs.show(id);session.guard(owner);
   }
   tab=await browser.tabs.update(id,{active:true});session.guard(owner);
   const window=await browser.windows.get(tab.windowId);session.guard(owner);
   await browser.windows.update(tab.windowId,{focused:true,...(window.state==='minimized'?{state:'normal'}:{})});session.guard(owner);
   return tab;
+}
+// Makes a tab usable without taking the focus from the window that the person works in.
+async function showBrowserTab(id,session,owner){
+  const tab=await browser.tabs.get(id);session.guard(owner);
+  const window=await browser.windows.get(tab.windowId);session.guard(owner);
+  if(tab.hidden || window.state==='minimized')return activateBrowserTab(id,session,owner);
+  if(tab.active)return tab;
+  session.assertAvailable(id);
+  const shown=await browser.tabs.update(id,{active:true});session.guard(owner);
+  return shown;
 }
 async function browserControl(args, session, owner) {
   if(args.action==='background'){
@@ -55,9 +65,9 @@ async function browserControl(args, session, owner) {
   }
   if(session.background && ['tab_select','tab_activate','tab_create','tab_navigate','window_create','window_close','tab_close','download'].includes(args.action))throw new Error('needs_attention: This background task cannot select, create, close or raise other tabs/windows or open a save dialog. Take back the task first.');
   if(session.background&&!['tabs_list','cookies_list','bookmarks_search','history_search','downloads_search'].includes(args.action))await session.checkBackground(owner);
-  if (!(await browser.permissions.contains(fullBrowserPermissions))) throw new Error('Choose Enable browser access in the extension and approve its permissions first.');
+  if (!(await browser.permissions.contains(fullBrowserPermissions))) throw new Error('This needs full access. Ask the person to choose Allow full access in the Callisto extension.');
   session.guard(owner);
-  if((args.action==='tab_name'||args.tab_name!==undefined) && !(await browser.permissions.contains({permissions:['sessions']})))throw new Error('Named tabs need the sessions permission. Choose Enable browser access again to grant it.');
+  if((args.action==='tab_name'||args.tab_name!==undefined) && !(await browser.permissions.contains({permissions:['sessions']})))throw new Error('Named tabs need one more permission. Ask the person to choose Stop and then Allow full access in the Callisto extension.');
   if(args.action!=='tab_name' && args.tab_name!==undefined){
     const tab=await resolveNamedTab(args.tab_name);session.guard(owner);
     if(args.tab_id!==undefined && args.tab_id!==tab.id)throw new Error('Conflicting tab_id and tab_name.');
@@ -88,7 +98,7 @@ async function browserControl(args, session, owner) {
     }
     case 'tab_select': {
       await session.claimTab(id(),owner);
-      const tab=await activateBrowserTab(id(),session,owner);
+      const tab=await showBrowserTab(id(),session,owner);
       await session.share(tab.id,owner); return {...summary(tab),shared:true};
     }
     case 'tab_navigate': {
@@ -97,7 +107,7 @@ async function browserControl(args, session, owner) {
       // The old page still answers until the new one loads. Share it first, so that
       // navigate makes later commands wait. A page that cannot be shared cannot answer.
       if(fullBrowserAccess && /^https?:/.test(before.url)){
-        await activateBrowserTab(before.id,session,owner);
+        await showBrowserTab(before.id,session,owner);
         const failure=await session.share(before.id,owner).then(()=>null,error=>error);
         if(!failure){
           await session.executeCommand({method:'navigate',value:url},socket);
@@ -108,7 +118,7 @@ async function browserControl(args, session, owner) {
         owner=session.owner;
       }
       const tab=await browser.tabs.update(id(),{url});session.guard(owner);
-      if(fullBrowserAccess){await activateBrowserTab(tab.id,session,owner);await session.share(tab.id,owner);}
+      if(fullBrowserAccess){await showBrowserTab(tab.id,session,owner);await session.share(tab.id,owner);}
       return {...summary(tab),shared:fullBrowserAccess};
     }
     case 'window_close': {
@@ -139,7 +149,7 @@ async function browserControl(args, session, owner) {
       const tab = await browser.tabs.create(options);
       session.guard(owner);
       const attach=fullBrowserAccess&&/^https?:/.test(options.url);
-      if(fullBrowserAccess){await activateBrowserTab(tab.id,session,owner);if(attach)await session.share(tab.id,owner);else await session.stop();}
+      if(fullBrowserAccess){await showBrowserTab(tab.id,session,owner);if(attach)await session.share(tab.id,owner);else await session.stop();}
       return {...summary(tab),shared:attach};
     }
     case 'tab_close': await session.claimTab(id(),owner);session.guard(owner);await browser.tabs.remove(id()); return {closed:true};

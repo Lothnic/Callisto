@@ -21,7 +21,7 @@ test('compact discovery, native compatibility and full clients share one relay',
   assert(!compact.initialization.instructions.includes('Compose named'));
   const compactTools=(await compact.request('tools/list')).tools,fullTools=(await full.request('tools/list')).tools;
   assert.deepEqual(compactTools.map(t=>t.name),['callisto']);assert(fullTools.some(t=>t.name==='callisto_dialog'));
-  assert.match(compactTools[0].description,/already shared/);
+  assert.match(compactTools[0].description,/opens your own tab/);
   assert.match(compact.initialization.instructions,/pair only when setting up a disconnected runtime/);
   const run=decode(await compact.callTool({name:'callisto',arguments:{op:'help',args:{op:'run'}}}));
   assert.deepEqual(run.args_schema,fullTools.find(t=>t.name==='callisto_run').inputSchema);

@@ -51,7 +51,7 @@ try{
  assert.ok((await fixture.call('callisto_browser',{action:'windows_list'})).windows.length);
  await fixture.call('callisto_browser',{action:'fixture_full_access',enabled:false});
  const status=await fixture.call('callisto_status');assert.equal(status.fullAccess,false);assert.equal(status.sharing,false);
- await assert.rejects(()=>fixture.call('callisto_snapshot'),/No tab shared/);
+ await assert.rejects(()=>fixture.call('callisto_snapshot'),/no access to a tab/);
  const report={passed:true,browser:kind,browserVersion:fixture.capabilities.browserVersion,extension:'temporary fixture copy of source '+JSON.parse(await readFile('packages/firefox-rs/extension/manifest.json','utf8')).version,checks:['active-tab adoption','create and auto-share','input on a newly created tab','activation without sharing','hidden-tab activation','blank-tab navigation','window creation and sharing','window and tab cleanup','disable revokes automatic access']};
  console.log(JSON.stringify(report));
 }finally{

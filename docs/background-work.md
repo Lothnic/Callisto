@@ -1,6 +1,6 @@
 # Background work in Zen and Firefox
 
-The extension can keep a deliberately shared tab in its own agent window while
+The extension can keep one tab of yours in its own agent window while
 you work in another window. This is an experimental feature. It does not
 enable native input in an inactive tab inside your work window.
 The [published AMO add-on](published-extension.md) includes these controls;
@@ -9,9 +9,9 @@ install its matching local bridge to use them.
 ## Start a task
 
 1. Reload the extension and restart its MCP entry after updating this checkout.
-2. Open the page the agent should use. In Callisto's popup, choose **Prepare
-   background work**, then allow tab management if asked. Preparing a tab replaces
-   current shares. The popup requests the optional `tabs` permission, not cookie,
+2. Open the page the agent should use. In Callisto's popup, open **Work in a
+   separate window** and choose **Prepare background work**, then allow tab
+   management if asked. Until you take the tab back, agents can use only this tab. The popup requests the optional `tabs` permission, not cookie,
    history or bookmark access.
 3. The same tab moves to a labelled agent window. Its login, cookie container and
    unsaved document state are preserved. Pinned tabs must be unpinned first; the
@@ -37,7 +37,8 @@ and [the underlying issue](https://bugzilla.mozilla.org/show_bug.cgi?id=1253129)
 - **Resume** works from your other window while the agent window is unfocused
   and unminimized. It keeps the selected native/DOM input mode.
 - **Take back** stops automation and releases that task's lease. The tab/window
-  remain open. **Stop sharing** releases all agent sessions, including paused ones.
+  remain open. If you allowed full access, agents have it again. **Stop agent
+  access** ends the access of all agent sessions, including paused ones.
 
 Bringing the agent window forward pauses it. Minimizing it, selecting another tab
 inside it, moving its controlled tab elsewhere, or making its document hidden

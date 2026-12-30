@@ -296,7 +296,7 @@ fn parse_reply(message: &str) -> Option<Value> {
 }
 
 fn disconnected() -> anyhow::Error {
-    anyhow!("The browser is not connected. Start Zen or Firefox and choose Connect in the Callisto extension, then share the intended tab. Use callisto_pair if the extension needs a new pairing code.")
+    anyhow!("The browser is not connected. Start Zen or Firefox and choose Connect in the Callisto extension. Use callisto_pair if the extension needs a new pairing code.")
 }
 
 async fn serve_socket(socket: TcpStream, bridge: Arc<Bridge>) {
@@ -1040,7 +1040,7 @@ async fn call_tool_inner(
                 .await
         }
         "callisto_pair" => Ok(
-            json!({"code":format!("127.0.0.1:{}#{}",bridge.port,bridge.token),"instructions":"Pair once in the extension. Future MCP sessions reuse this local relay automatically. Choose Share this tab for scoped access or Enable full browser control for automatic tab selection and creation. Check callisto_status.fullAccess; browser-protected pages remain restricted."}),
+            json!({"code":format!("127.0.0.1:{}#{}",bridge.port,bridge.token),"instructions":"Pair once in the extension. Future MCP sessions reuse this local relay automatically. Connecting gives agents full access once the person confirms the permissions that the browser asks for. Check callisto_status.fullAccess; browser-protected pages remain restricted."}),
         ),
         "callisto_browser" => {
             if args.to_string().len() > 200_000 {

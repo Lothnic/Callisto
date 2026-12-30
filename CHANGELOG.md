@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Give agents full access when a person connects the add-on. There is no separate step to share a tab. The browser still asks the person to confirm the permissions once.
+- Keep full access after the browser or the bridge restarts, and keep **Stop agent access** in force until the person allows access again.
+- Leave existing pairings as they are: after the update, choose **Allow full access** once.
+- Open a new tab when an agent without a tab navigates, instead of replacing the page that the person is on. Refuse a tab that another agent uses.
+- Select, create and navigate tabs without taking the focus from the person's window. `tab_activate` and `window_create` still bring a window forward.
+- Move single-tab sharing to **Limit agents to one tab** in the popup, and remove the page menu entry and its `menus` permission.
+
 ## 0.4.0
 
 - Generate native tools, compact help and composed action schemas from one operation registry; validate entire plans before dispatch.

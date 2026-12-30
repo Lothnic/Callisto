@@ -65,15 +65,11 @@ MCP entry or explicitly ask the agent to use `callisto-zen`. Chromium Mini has
 no pairing code for this extension. To install that backend intentionally,
 use `--backend chromium`; it requires npm and a separate Chrome/Chromium browser.
 
-### Full browser control in 0.3.0
+### Updating
 
-For automatic tab attachment and control across website tabs, use the new
-[Full browser control mode](full-browser-control.md). It requires both the
-0.3.0 or later extension from Mozilla Add-ons and the updated runtime. Enable
-the mode in the extension popup and approve its website and browser permissions,
-including hidden-tab management. The toolbar badge shows **ALL** while active.
-Agents can then select, activate and create website tabs without a separate
-Share gesture. **Stop sharing** releases agent tabs and disables full control.
+Full access needs the add-on from Mozilla Add-ons and the local runtime. From
+add-on version 0.5.0 it comes with connecting; see
+[Full browser control](full-browser-control.md) for earlier versions.
 
 To install the updated runtime alongside an existing source installation:
 
@@ -138,7 +134,7 @@ navigation and observation without submitting anything. If Chrome is not
 discovered, set `CHROME_PATH` in the host's environment to your browser binary.
 
 To finish, ask the agent to call `callisto_close`. For Firefox/Zen, you can
-also click **Stop sharing** in the extension; this releases all shared tabs.
+also click **Stop agent access** in the extension; this releases all tabs.
 For a useful bug report, include your OS, browser and host versions, backend,
 checkout commit (`git rev-parse --short HEAD`), steps, expected and actual
 behavior, and any redacted error. Do not share pairing codes, cookies, private
@@ -153,37 +149,29 @@ for reporting security problems privately.
    `packages/firefox-rs/extension/manifest.json` from your checkout.
 2. Ask the agent for the Callisto pairing code (`op: "pair"` in the compact
    interface). Open the Callisto extension popup,
-   paste the pairing code into its box, and click **Connect runtime**. Treat the code
+   paste the pairing code into its box, and click **Connect and allow full access**. Treat the code
    as a secret; enter it only into the extension.
-3. On a regular web page, click **Share this tab**, or right-click the page and
-   select **Share this tab with Callisto**. Ask the agent to check
-   `callisto_status` and take a fresh `callisto_snapshot`.
-4. To let the agent select other existing tabs, choose **Enable browser
-   access** in the extension and approve the browser prompt. This also grants
-   access to cookies, history, bookmarks, downloads and all website content.
-   The agent can then list tabs with `callisto_browser` / `tabs_list` and
-   explicitly select one with `tab_select` and its tab ID.
+3. Confirm the permissions that the browser asks for. The toolbar badge shows
+   **ALL**. Your agents can now use all website tabs, cookies, history,
+   bookmarks and downloads. [Full browser control](full-browser-control.md)
+   explains what that means and how to give less access.
 
-For automatic attachment across website tabs, use **Enable full browser
-control** instead. See [Full browser control](full-browser-control.md) for
-activation, new tabs, permission scope and revocation.
+Pairing and access are saved across MCP sessions and restarts. **Stop agent
+access** ends the access until you allow it again. Built-in browser pages cannot
+be used. A temporary add-on is removed when the browser exits.
 
-For navigation in a shared tab, grant **Allow navigation**; it requests access
-to all websites. Built-in browser pages cannot be shared. A temporary add-on is
-removed when the browser exits. Pairing is saved across MCP sessions.
-Broad store-install and upgrade checks remain open.
+In versions before 0.5.0, the button is **Connect runtime**. Then choose **Enable
+full browser control**, or **Share this tab** on the page the agent should use.
 
 ### First trial in Zen
 
-After pairing, open
-`https://example.com` yourself in Zen and share that tab. Keep it active, then
-ask the agent: “Use Callisto to check the shared Zen tab and tell me its page
-heading.” The expected heading is “Example Domain.” This first trial does not
-require the optional navigation or browser-wide access permissions.
+After pairing, ask the agent: “Use Callisto to open https://example.com and tell
+me its page heading.” The expected heading is “Example Domain.” The agent opens
+the page in a new tab.
 
 ## Optional Zen input and API inspection
 
-A normal shared tab works without a debugging endpoint. For native key defaults
+Normal use needs no debugging endpoint. For native key defaults
 and trusted input events, use a browser deliberately started with remote debugging,
 then ask the same MCP client to call `callisto_input`:
 
@@ -191,9 +179,9 @@ then ask the same MCP client to call `callisto_input`:
 {"action":"enable","endpoint":"ws://127.0.0.1:9222/session"}
 ```
 
-This binds input to the extension's shared document. Stop sharing revokes it;
+This binds input to the document of the agent's tab. **Stop agent access** revokes it;
 failed actions are never replayed or silently retried with DOM input. If the
-extension disconnects, share again and explicitly enable trusted input again.
+extension disconnects, explicitly enable trusted input again.
 `callisto_input` with `action: "status"` reports the selected mode and connection.
 The standalone `zen-bidi` launcher has its own detach controls and is separate
 from this extension-owned mode. See the [advanced runtime guide](zen-advanced-runtime.md)
@@ -202,7 +190,7 @@ for endpoint ownership, recovery, tests and limits.
 Choose **Enable network access** in the extension before using `callisto_network`.
 A capture requires explicit exact origins. Compare observed requests, inspect
 pagination hints and export an OpenAPI draft. Explicit replay allows GET/HEAD
-only to the shared page's same origin, using its existing session; redirects,
+only to the same origin as the agent's page, using its existing session; redirects,
 request bodies and custom headers are refused.
 
 `callisto_trace` records actions and optional private screenshots/DOM snapshots.
@@ -218,7 +206,7 @@ application form tab and fill the address fields.” The tab retains its current
 profile, container and login. Each MCP connection has its own tab ownership;
 another session cannot select or close that owned tab. Input requires the tab to
 be active in its window. Browser access is powerful: the agent acts with the
-page's account privileges. The extension's **Stop sharing** releases all agent
+page's account privileges. The extension's **Stop agent access** releases all agent
 tabs; `callisto_close` releases the calling session's tab.
 
 For a step only you should perform, the agent can call `callisto_handoff` with
@@ -239,22 +227,20 @@ longer wait, raise the host's own limit for tool calls first; in Codex, that is
   with the add-on. Register the Zen/Firefox bridge, select its MCP entry and
   restart the agent's MCP connection.
 - **Runtime not connected:** confirm the bridge's MCP process is running, then
-  enter its pairing code in the add-on and choose **Connect runtime**. After a
-  restart, wait for connection and share the intended website tab again.
-- **Connected, no tab shared:** open a regular HTTP(S) website and choose
-  **Share this tab**, or enable full browser control. Ask the agent to check
-  `callisto_status`, then take a fresh `callisto_snapshot`.
-- **Missing host permission:** on ordinary websites, approve **Allow navigation**
-  or **Enable browser access** as needed, then share the page again.
-  Firefox-protected pages, including `addons.mozilla.org` and `about:` pages,
+  enter its pairing code in the add-on and connect. After a restart, the add-on
+  reconnects by itself.
+- **Agents have no access:** open the Callisto popup and choose **Allow full
+  access**, then confirm the permissions. This is needed once after an update from
+  a version before 0.5.0, and after **Stop agent access**.
+- **The page does not allow add-ons:** Firefox-protected pages, including `addons.mozilla.org` and `about:` pages,
   remain inaccessible under default browser settings even with full control.
   Complete those steps yourself or use another supported browser automation path.
-- **Full control button or newer tab actions missing:** install the current
+- **Newer buttons or tab actions missing:** install the current
   store add-on, update the local bridge and restart the MCP connection. An old
   runtime can expose an older tool schema even when the add-on has updated.
 - **Installer says the destination exists:** it preserves existing installations.
   Set `CALLISTO_INSTALL_DIR` to a new directory, install there, register the new
-  path and restart the MCP connection. See the [parallel-install example](#full-browser-control-in-030).
+  path and restart the MCP connection. See the [parallel-install example](#updating).
 - **Some Zen tabs are missing:** Zen may omit inactive workspace tabs from its
   extension APIs. Open the workspace and list tabs again; full control cannot
   recover tab IDs the browser does not expose.
@@ -291,8 +277,8 @@ Chromium Mini keeps its named tools.
   rendered DOM text, while Chromium searches its accessibility snapshot;
   Firefox scroll returns an action result with page feedback; observe again when
 the next decision needs page content.
-- For Firefox/Zen, check `callisto_status`, use `tabs_list` and `tab_select`
-  only when browser access was granted, then snapshot the chosen tab. Respect
+- For Firefox/Zen, navigate opens your own tab. To use a tab that the person has
+  open, find it with `tabs_list` and choose it with `tab_select`. Respect
   ownership errors; do not close or take over another session's tab.
 - Firefox/Zen snapshots support `revision`, stable `next_offset` continuation and
   `diff: true` against the previous same-scope capture. A new offset-zero capture

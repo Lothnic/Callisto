@@ -4,12 +4,12 @@ These source features are experimental. A Linux x64 alpha is described in the [a
 [Install the published Firefox/Zen add-on](published-extension.md); install its matching
 local bridge using the [setup guide](getting-started.md).
 The extension can now use trusted BiDi input
-under its shared-tab ownership contract. The standalone `zen-bidi` server remains
+for the tab that the agent owns. The standalone `zen-bidi` server remains
 a separate control path.
 
 ## One lease for observations, input, network and evidence
 
-Use the normal `zen`/`firefox` extension bridge. Pair and explicitly share a tab,
+Use the normal `zen`/`firefox` extension bridge. Pair it,
 then enable native input on that same MCP client:
 
 ```json
@@ -22,7 +22,7 @@ you deliberately started with remote debugging. A Classic WebDriver session's
 `webSocketUrl` (`/session/<id>`) also works without creating or ending its session.
 Raw `/session` connections create a Callisto-owned BiDi session and end it on detach.
 
-The extension places a fresh document/target nonce in the shared frame. BiDi must
+The extension places a fresh document/target nonce in the frame. BiDi must
 find exactly one matching document, then validate the lease and actionability
 before every dispatch. Input uses that document's top-level context, including
 verified parent-frame offsets. URLs alone never choose an input target. Existing
@@ -31,11 +31,11 @@ the selected mode. Native select focuses the verified control and sends real key
 without opening a platform popup. Upload remains an explicit synthetic FileList
 operation. Scrolling remains a DOM operation.
 
-Stop sharing, tab loss, permission removal, client cancellation and extension
+Stop agent access, tab loss, permission removal, client cancellation and extension
 disconnect invalidate the binding. Held inputs are released best effort; an
 already-dispatched browser action can have completed. Failed input is never
 replayed. A closed native socket can reconnect for a new explicit request; a lost
-extension connection requires sharing again and explicit native enablement. The
+extension connection requires explicit native enablement again. The
 trusted preference survives failure so an error cannot silently switch to DOM
 input. Each run retains its original lease across steps and navigation.
 
@@ -72,7 +72,7 @@ Firefox and headful Zen under Xvfb. The Zen test profile needed first-run welcom
 suppression and an explicit window size. Tabs with no layout viewport fail; these
 results do not promise every Zen build or headless configuration works.
 
-The standalone `zen-bidi` server is a separate privileged control path. **The extension's Stop sharing button
+The standalone `zen-bidi` server is a separate privileged control path. **The extension's Stop agent access button
 does not revoke BiDi control.** Use `callisto_close` or disconnect its MCP client.
 Detaching ends its session without closing the person's tabs. Failed attachment
 ends the newly created BiDi session. A closed connection can be reacquired on the
@@ -113,7 +113,7 @@ Releasing a session revokes content scripts in every frame, not only the top pag
 ## Network inspection and interception in the extension
 
 Choose **Enable network access** in the popup/options to grant optional website,
-`webRequest` and `webRequestBlocking` access. The tool still requires a shared tab
+`webRequest` and `webRequestBlocking` access. The tool still requires a tab
 and explicit exact origins. Capture and rules belong to that session, not all tabs.
 
 Call `callisto_network`:

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function fixture(executeScript = async () => {}, siteAccess = false, saved = {}, clock = Date) {
-  let listener, menuListener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener, connectListener;
+  let listener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener, grantListener, connectListener;
   const messages = [];
   class Socket {
     static OPEN = 1;
@@ -20,9 +20,8 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
     webNavigation:{getAllFrames:async()=>[{frameId:0,parentFrameId:-1},{frameId:7,parentFrameId:0}],onDOMContentLoaded:{addListener(fn){domListener=fn;}},onCommitted:{addListener(fn){commitListener=fn;}}},
     windows:{get:async()=>({}),update:async()=>{},onFocusChanged:{addListener(fn){focusListener=fn;}}},
     runtime:{onMessage:{addListener(fn) { listener = fn; }},onConnect:{addListener(fn){connectListener=fn;}}},
-    menus:{create(){},onClicked:{addListener(fn){ menuListener = fn; }}},
     browserAction:{setBadgeText:async () => {}},
-    permissions:{contains:async () => siteAccess,onRemoved:{addListener(fn){permissionListener=fn;}}},
+    permissions:{contains:async () => siteAccess,onRemoved:{addListener(fn){permissionListener=fn;}},onAdded:{addListener(fn){grantListener=fn;}}},
     tabs:{
       query:async () => [{id:42,active:true,windowId:1}],
       get:async id=>({id,active:true,windowId:1}),
@@ -36,7 +35,7 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/browser-control.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/network.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/background.js'),'utf8'), context);
-  return {listener,menuListener,updateListener,domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p),connected:port=>connectListener(port)};
+  return {listener,updateListener,domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p),permissionsAdded:()=>grantListener(),connected:port=>connectListener(port)};
 }
 const code = `127.0.0.1:1234#${'a'.repeat(64)}`;
 
@@ -112,19 +111,11 @@ test('stopping while injection is in progress does not leave a shared tab', asyn
   const {connected,shared_tabs}=await listener({type:'ui-status'});assert.deepEqual({connected,shared_tabs},{connected:true,shared_tabs:0});
 });
 
-test('context menu shares the current page after pairing', async () => {
-  const {listener,menuListener,Socket,messages} = fixture();
-  await connect({listener,Socket});
-  await menuListener({menuItemId:'callisto-share'}, {id:42});
-  await Socket.last.receive({id:1,method:'status'});
-  assert.equal(messages.at(-1).result.sharing, true);
-});
-
 test('navigation is denied without optional permission', async () => {
   const {listener,Socket,messages} = fixture();
   await pairFixture({listener,Socket});
   await Socket.last.receive({id:4,method:'navigate',value:'https://example.com'});
-  assert.match(messages.at(-1).error,/optional website permission/);
+  assert.match(messages.at(-1).error,/needs access to websites/);
 });
 
 test('with optional permission, a shared tab reconnects after navigation', async () => {
@@ -145,7 +136,7 @@ test('with optional permission, a shared tab reconnects after navigation', async
   const {listener,Socket,messages} = fixture();
   await connect({listener,Socket});
   await Socket.last.receive({id:4,method:'browser',value:JSON.stringify({action:'tabs_list'})});
-  assert.match(messages.at(-1).error,/Enable browser access/);
+  assert.match(messages.at(-1).error,/needs full access/);
  });
  test('browser-wide tab discovery works with permission and no shared page', async () => {
   const {listener,Socket,messages} = fixture(async () => {},true);
@@ -348,7 +339,9 @@ function fullAccessFixture(){
  };
  f.browser.tabs.remove=async id=>{f.tabs.delete(id);};
  f.browser.windows.getAll=async()=>[...f.windows.values()];
+ const moveTab=f.browser.windows.create;
  f.browser.windows.create=async opts=>{
+  if(opts.tabId!==undefined)return moveTab(opts);
   const w={id:nextWindow++,focused:true,state:'normal'};f.windows.set(w.id,w);
   const tab=await f.browser.tabs.create({url:opts.url,windowId:w.id,active:true,cookieStoreId:opts.cookieStoreId});return {...w,tabs:[tab]};
  };
@@ -359,7 +352,7 @@ test('full browser control requires a connected user grant and cannot be enabled
  const f=fullAccessFixture();
  assert.match((await f.listener({type:'full-access',enabled:true})).message,/Connect the runtime/);
  const ws=await pairFixture(f);f.browser.permissions.contains=async()=>false;
- assert.match((await f.listener({type:'full-access',enabled:true})).message,/Allow browser access/);
+ assert.match((await f.listener({type:'full-access',enabled:true})).message,/Allow the permissions/);
  await ws.receive({id:1,method:'browser',value:JSON.stringify({action:'full-access',enabled:true})});
  assert.match(f.messages.at(-1).error,/Unsupported browser action/);
  assert.equal((await f.listener({type:'ui-status'})).full_access,false);
@@ -367,7 +360,7 @@ test('full browser control requires a connected user grant and cannot be enabled
 
 test('full mode adopts the active page, selects pinned hidden tabs and shares new tabs automatically',async()=>{
  const f=fullAccessFixture(),ws=await pairFixture(f);
- assert.match((await f.listener({type:'full-access',enabled:true})).message,/enabled/);
+ assert.match((await f.listener({type:'full-access',enabled:true})).message,/can now use your browser/);
  await ws.receive({id:1,session:101,method:'status'});assert.equal(f.messages.at(-1).result.fullAccess,true);assert.equal(f.messages.at(-1).result.sharing,false);
  await ws.receive({id:2,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,42);
  f.tabs.get(99).pinned=true;f.tabs.get(99).hidden=true;
@@ -430,7 +423,7 @@ test('activation works for a protected tab without claiming page access',async()
  f.tabs.get(99).url='about:addons';f.browser.tabs.executeScript=async id=>{if(id===99)throw Error('Missing host permission for the tab');};
  await ws.receive({id:1,method:'browser',value:JSON.stringify({action:'tab_activate',tab_id:99})});
  assert.equal(f.messages.at(-1).result.id,99);assert.equal(f.messages.at(-1).result.shared,false);
- await ws.receive({id:2,method:'snapshot'});assert.match(f.messages.at(-1).error,/Missing host permission/);
+ await ws.receive({id:2,method:'snapshot'});assert.match(f.messages.at(-1).error,/does not allow add-ons/);
  await ws.receive({id:3,method:'browser',value:JSON.stringify({action:'tab_select',tab_id:42})});assert.equal(f.messages.at(-1).result.shared,true);
 });
 
@@ -440,7 +433,7 @@ test('Stop cancels an in-progress automatic attachment and disables later automa
  f.browser.tabs.executeScript=async()=>{entered();await new Promise(resolve=>{release=resolve;});};
  const work=ws.receive({id:1,method:'snapshot'});await pending;
  await f.listener({type:'stop'});release();await work;assert.ok(f.messages.at(-1).error);
- await ws.receive({id:2,method:'snapshot'});assert.match(f.messages.at(-1).error,/No tab shared/);
+ await ws.receive({id:2,method:'snapshot'});assert.match(f.messages.at(-1).error,/stopped agent access/);
  assert.equal((await f.listener({type:'ui-status'})).full_access,false);
 });
 
@@ -632,21 +625,7 @@ test('two clients cannot both take the manually shared tab',async()=>{
  await f.listener({type:'share'});
  await Promise.all([ws.receive({id:2,session:101,method:'snapshot'}),ws.receive({id:3,session:202,method:'snapshot'})]);
  const reply=id=>f.messages.find(message=>message.id===id);
- assert.ok(reply(2).result);assert.match(reply(3).error,/No tab shared/);
-});
-
-test('the page menu shares the clicked tab or none',async()=>{
- const f=fixture(),ws=await pairFixture(f),injected=[];let active=42;
- f.browser.tabs.query=async()=>[{id:active,active:true,windowId:1}];
- f.browser.tabs.get=async id=>({id,active:id===active,windowId:1});
- f.browser.tabs.executeScript=async id=>{injected.push(id);};
- const send=f.browser.tabs.sendMessage;let answer;
- f.browser.tabs.sendMessage=(id,message)=>message.type==='revoke'&&!answer?new Promise(done=>{answer=done;}):send(id,message);
- active=43;const sharing=f.menuListener({menuItemId:'callisto-share'},{id:43});
- while(!answer)await new Promise(setImmediate);
- active=44;answer({value:true});await sharing;
- assert.deepEqual(injected,[]);
- await ws.receive({id:1,method:'status'});assert.equal(f.messages.at(-1).result.sharing,false);
+ assert.ok(reply(2).result);assert.match(reply(3).error,/no access to a tab/);
 });
 
 // Frame 7 is a child of the page and frame 9 a child of frame 7.
@@ -724,4 +703,80 @@ test('a page that does not load keeps the tab, and only navigation is left',asyn
   assert.equal((await waiting).error,undefined);
   enter('Another failure');await event('loading');await event();
   assert.equal((await call('status')).result.sharing,false);
+});
+
+async function allowedFixture(){
+ const f=fullAccessFixture(),pairing=f.listener({type:'pair',code,full:true});await new Promise(setImmediate);
+ const ws=f.Socket.last;ws.open();await ws.receive({type:'paired',protocol:2});await pairing;
+ let id=0;
+ return {...f,ws,ask:async(session,method,value)=>{
+  const number=++id;await f.Socket.last.receive({id:number,session,method,...(value===undefined?{}:{value:typeof value==='string'?value:JSON.stringify(value)})});
+  return f.messages.find(message=>message.id===number);
+ },full:async()=>(await f.listener({type:'ui-status'})).full_access,reconnect:async()=>{
+  f.Socket.last.close();const again=f.listener({type:'pair',code});await new Promise(setImmediate);
+  f.Socket.last.open();await f.Socket.last.receive({type:'paired',protocol:2});await again;
+ }};
+}
+
+test('connecting gives full access, which stays after a reconnect until the person stops it',async()=>{
+ const f=await allowedFixture();
+ assert.equal(await f.full(),true);assert.equal((await f.ask(101,'snapshot')).result.tab,42);
+ await f.reconnect();assert.equal(await f.full(),true);assert.equal((await f.ask(101,'snapshot')).result.tab,42);
+ await f.listener({type:'stop'});
+ for(let round=0;round<2;round++){
+  assert.equal(await f.full(),false);
+  assert.match((await f.ask(101,'snapshot')).error,/stopped agent access/);
+  assert.match((await f.ask(101,'browser',{action:'tab_select',tab_id:99})).error,/stopped agent access/);
+  assert.equal((await f.ask(101,'status')).result.sharing,false);
+  await f.reconnect();
+ }
+ await f.listener({type:'full-access',enabled:true});assert.equal((await f.ask(101,'snapshot')).result.tab,42);
+});
+
+test('an earlier pairing gets no full access until the person allows it',async()=>{
+ const f=fullAccessFixture();await connect(f);
+ assert.equal((await f.listener({type:'ui-status'})).full_access,false);
+ await f.Socket.last.receive({id:1,session:101,method:'snapshot'});assert.match(f.messages.at(-1).error,/no access to a tab/);
+ await f.listener({type:'allow-full'});assert.equal((await f.listener({type:'ui-status'})).full_access,true);
+});
+
+test('a permission that arrives after the popup closed turns full access on, but not after Stop',async()=>{
+ const f=fullAccessFixture();let granted=false;f.browser.permissions.contains=async()=>granted;
+ const pairing=f.listener({type:'pair',code,full:true});await new Promise(setImmediate);
+ f.Socket.last.open();await f.Socket.last.receive({type:'paired',protocol:2});await pairing;
+ const full=async()=>(await f.listener({type:'ui-status'})).full_access,add=async()=>{granted=true;f.permissionsAdded();await new Promise(done=>setTimeout(done,5));};
+ assert.equal(await full(),false);await add();assert.equal(await full(),true);
+ granted=false;f.permissionsRemoved({permissions:['tabs']});await new Promise(setImmediate);assert.equal(await full(),false);
+ await f.listener({type:'stop'});await add();assert.equal(await full(),false);
+});
+
+test('an agent without a tab opens its own page and leaves the page of the person alone',async()=>{
+ const f=await allowedFixture(),url='https://example.test/start',navigated=[];
+ const update=f.browser.tabs.update;f.browser.tabs.update=async(id,change)=>{if(change.url)navigated.push(id);return update(id,change);};
+ const loaded=async work=>{while(!f.changes.some(change=>change.type==='create-tab'))await new Promise(setImmediate);await new Promise(done=>setTimeout(done,5));f.domListener({tabId:[...f.tabs.keys()].at(-1),frameId:0});return work;};
+ const reply=(await loaded(f.ask(101,'navigate',url))).result;
+ assert.equal(reply.navigationStarted,true);assert.equal(reply.feedback.tab_id,100);
+ assert.equal((await f.ask(101,'snapshot')).result.tab,100);
+ f.changes.length=0;
+ const run=(await loaded(f.ask(202,'run',{steps:[{action:'navigate',url},{action:'click',ref:'ax-1'}]})));
+ assert.equal(run.result?.completed,2,run.error);
+ assert.equal(f.changes.filter(change=>change.type==='create-tab').length,1);assert.deepEqual(navigated,[]);
+ assert.equal((await f.ask(101,'snapshot')).result.tab,100);
+});
+
+test('an agent does not take the tab of another agent or the focus of another window',async()=>{
+ const f=await allowedFixture();
+ assert.equal((await f.ask(101,'snapshot')).result.tab,42);
+ assert.match((await f.ask(202,'snapshot')).error,/Another agent uses the active tab/);
+ assert.equal((await f.ask(101,'status')).result.sharing,true);
+ f.windows.set(1,{...f.windows.get(1),focused:false});f.tabs.get(42).active=false;f.tabs.get(99).active=true;
+ assert.equal((await f.ask(101,'snapshot')).result.tab,42);assert.equal(f.windows.get(1).focused,false);
+});
+
+test('full access returns after a background task ends',async()=>{
+ const f=await allowedFixture();
+ await f.listener({type:'background-share'});assert.equal(await f.full(),false);
+ const [task]=(await f.listener({type:'ui-status'})).background_tasks;assert.equal(task.tab_id,42);
+ await f.ask(101,'status');assert.equal(await f.full(),false);
+ await f.listener({type:'background-control',tab_id:42,action:'take-back'});assert.equal(await f.full(),true);
 });

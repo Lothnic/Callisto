@@ -1,5 +1,5 @@
-// People update the add-on and the bridge separately. Run one plan against an older
-// published add-on and against the one in this checkout, in an owned test profile.
+// People update the add-on and the bridge separately. Run one plan against the
+// published add-ons and against the one in this checkout, in owned test profiles.
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createServer} from 'node:http';
@@ -10,9 +10,11 @@ import {promisify} from 'node:util';
 import {MCPClient} from '../../../eval/agent-comparison/mcp-client.mjs';
 import {ZenFixture} from '../../../eval/agent-comparison/zen-fixture.mjs';
 const exec=promisify(execFile),binary=resolve('packages/firefox-rs/target/debug/callisto-firefox-tab-mcp');
-// Source of version 0.3.1, the oldest add-on that the bridge supports. The published
-// 0.4.0 is commit 8df6ce1; test it here too once the checkout's add-on differs from it.
-const published='dca1195af6553088fbd3910cd4fdded5da64cf2d';
+// Source commits of the published versions. 0.3.1 is the oldest that the bridge supports.
+const published={
+  '0.3.1':'dca1195af6553088fbd3910cd4fdded5da64cf2d',
+  '0.4.0':'8df6ce1242fd3315e2ac4b4dfad58ebea6838a51'
+};
 
 const page=`<!doctype html><title>Compatibility</title>
 <form onsubmit="event.preventDefault();result.textContent='Saved '+entry.value+' '+choice.value+' '+accept.checked">
@@ -68,7 +70,7 @@ async function verify(name,extension) {
 
     await call('input',{action:'disable'});
     const read={steps:[{action:'click',role:'button',name:'Count'},{action:'read',selector:'#result'}]};
-    if (name==='published') {
+    if (name==='0.3.1') {
       await assert.rejects(()=>call('run',read),/cannot read passages.*No browser action dispatched/);
       assert.equal(await fixture.script('return count'),2);
     } else assert.match((await call('run',read)).passage.text,/^Saved Ada/);
@@ -81,11 +83,14 @@ async function verify(name,extension) {
 }
 
 try {
-  const archive=join(directory,'published.tar');
-  await exec('git',['archive','--output',archive,published,'packages/firefox-rs/extension']);
-  await exec('tar',['-xf',archive,'-C',directory]);
   const results=await Promise.allSettled([
-    verify('published',join(directory,'packages/firefox-rs/extension')),
+    ...Object.entries(published).map(async ([version,commit])=>{
+      const source=join(directory,version),archive=join(directory,version+'.tar');
+      await mkdir(source);
+      await exec('git',['archive','--output',archive,commit,'packages/firefox-rs/extension']);
+      await exec('tar',['-xf',archive,'-C',source]);
+      await verify(version,join(source,'packages/firefox-rs/extension'));
+    }),
     verify('checkout','packages/firefox-rs/extension')
   ]);
   for (const result of results) if (result.status==='rejected') throw result.reason;

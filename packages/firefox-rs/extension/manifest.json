@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Callisto Tab Bridge (Experimental)",
   "version": "0.4.0",
-  "description": "Share the current Firefox or Zen tab with a local Callisto session.",
+  "description": "Let your AI agent use Firefox or Zen through a local Callisto session.",
   "browser_specific_settings": {
     "gecko": {
       "id": "callisto-tab-bridge@lothnic.dev",
@@ -21,7 +21,6 @@
   },
   "permissions": [
     "activeTab",
-    "menus",
     "storage",
     "webNavigation",
     "contextualIdentities"
@@ -47,7 +46,7 @@
     ]
   },
   "browser_action": {
-    "default_title": "Callisto \u2014 share this tab",
+    "default_title": "Callisto \u2014 agent access",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icon-16.png",

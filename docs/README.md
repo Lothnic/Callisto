@@ -8,9 +8,8 @@ both the add-on and the local bridge:
 1. [Install Callisto Bridge from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/callisto/).
 2. [Install and register the bridge](getting-started.md#install-the-firefoxzen-bridge)
    with Codex, Claude Code or OpenCode.
-3. [Pair the add-on and share a website tab](getting-started.md#pair-firefox-or-zen).
-   Choose [Full browser control](full-browser-control.md) when the agent should
-   select, activate and create website tabs automatically.
+3. [Pair the add-on](getting-started.md#pair-firefox-or-zen). This gives your
+   agents [full access](full-browser-control.md) to your browser.
 
 ## Setup and recovery
 
@@ -27,8 +26,8 @@ both the add-on and the local bridge:
 - [Compact tools](compact-tools.md): the tool interface for each build and host,
   and on-demand contracts.
 
-- [Full browser control](full-browser-control.md): tabs, windows, permissions
-  and Stop sharing.
+- [Full browser control](full-browser-control.md): what agents can do, how to
+  stop them and how to give less access.
 - [Background work](background-work.md): prepare an agent window while working
   in another window, with verified platform limits.
 - [Advanced Firefox/Zen runtime](zen-advanced-runtime.md): trusted input,
