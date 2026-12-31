@@ -2,7 +2,9 @@
 
 Status: 15 November 2026. The first Zen agent-window slice is implemented in
 source with explicit user preparation; see [usage and verification](background-work.md).
-Inactive-tab and persistent-worker phases below remain proposed.
+Since 31 December 2026, the source also works in inactive tabs of the same window,
+with DOM and BiDi input; see [full browser control](full-browser-control.md#work-beside-your-agents).
+The findings below describe the code before that. Persistent workers remain proposed.
 
 ## Product contract
 

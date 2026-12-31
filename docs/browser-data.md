@@ -14,7 +14,7 @@ screenshot or browser API result.
 The extension manifest declares website content/activity, browsing activity,
 bookmarks, authentication information and search terms for Firefox's built-in
 data consent. This requires Firefox/Zen based on Firefox 140 or later.
-From add-on version 0.5.0, connecting gives every paired agent
+From add-on version 0.4.5, connecting gives every paired agent
 [full access](full-browser-control.md) to website tabs, cookies, history,
 bookmarks and downloads, after the browser asks you to confirm the permissions.
 Access stays on after restarts, until **Stop agent access**. You can instead

@@ -170,7 +170,7 @@
           if(matches.length>1)throw new Error('Role locator must match exactly one visible element.');
           if(matches.length){el=matches[0];break;}
           if(Date.now()>=until)throw new Error('Trusted input role locator did not match.');
-          await new Promise(resolve=>setTimeout(resolve,25));
+          await pause(25);
         }
       }
       if(!el?.isConnected)throw new Error('Unknown or stale reference; capture a new snapshot.');
@@ -363,17 +363,35 @@
         if (Date.now() >= deadline) throw error;
         lastError = error;
       }
-      await new Promise(resolve => setTimeout(resolve, Math.min(25, Math.max(0, deadline - Date.now()))));
+      await pause(Math.min(25, Math.max(0, deadline - Date.now())));
       if (Date.now() >= deadline) throw lastError;
     }
   }
+  // The browser delays the timers of a hidden tab to once a second. The add-on's own are not.
+  function pause(ms) {
+    if (document.hidden) return browser.runtime.sendMessage({type:'pause',ms}).catch(() => {});
+    return new Promise(resolve => setTimeout(resolve,ms));
+  }
   function nextFrame(deadline) {
+    if (document.hidden) return pause(Math.min(20, Math.max(0, deadline - Date.now())));
     // The timer also resolves on throttled pages where animation frames stop.
     return new Promise(resolve => {
       let frame;
       const timer = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, Math.min(50, Math.max(0, deadline - Date.now())));
       frame = requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
     });
+  }
+  // A link to a new tab would take the person's window to that tab. From a hidden tab, the
+  // add-on opens the page behind instead, unless the page handles the click itself.
+  function clickElement(el) {
+    const openBehind = event => {
+      const link = event.composedPath().find(node => node.localName === 'a' && node.href);
+      if (event.defaultPrevented || link?.target !== '_blank' || link.hasAttribute('download') || !/^https?:/.test(link.href)) return;
+      event.preventDefault();
+      void browser.runtime.sendMessage({type:'open-behind',url:link.href}).catch(() => {});
+    };
+    if (document.hidden) window.addEventListener('click',openBehind);
+    try { el.click(); } finally { window.removeEventListener('click',openBehind); }
   }
   function hostElement(view){try{return view.frameElement;}catch{return null;}}
   // Whether trusted input must go to this frame itself. Its parent can run in another process.
@@ -442,7 +460,6 @@
     if (handoff) throw new Error('Human handoff is pending; wait for confirmation.');
     const el = current.get(ref);
     if (!el || !el.isConnected) throw new Error('Unknown or stale reference; capture a new snapshot.');
-    if (document.visibilityState !== 'visible') throw new Error('The shared tab is not visible.');
     if (!visible(el)) throw new Error('Target is not visible.');
     if (el.matches(':disabled') || composedClosest(el,'[aria-disabled="true"]')) throw new Error('Target is disabled.');
     if (action === 'fill' && (el.readOnly || el.getAttribute('aria-readonly') === 'true' || !(el.matches('input,textarea') || el.isContentEditable))) throw new Error('Target is not editable.');
@@ -528,13 +545,13 @@
     const needle = byText ? args.text.toLowerCase() : null;
     const deadline = Math.min(commandDeadline, Date.now() + timeout);
     return new Promise((resolve, reject) => {
-      let timer, observer;
+      let next = 0, observer;
       const finish = error => {
-        clearTimeout(timer); observer.disconnect(); pendingWaits.delete(finish);
+        next++; observer.disconnect(); pendingWaits.delete(finish);
         error ? reject(new Error(error)) : resolve({matched:true});
       };
       const check = () => {
-        clearTimeout(timer);
+        const turn = ++next;
         if (!enabled) return finish('Sharing stopped.');
         if (handoff) return finish('Human handoff is pending; wait for confirmation.');
         if (Date.now() >= deadline) return finish('wait_for timed out; inspect the page before retrying.');
@@ -549,7 +566,7 @@
           }
         } else matched = (renderedText(document.body) || '').toLowerCase().includes(needle) === ['visible','attached'].includes(state);
         if (matched) return finish();
-        timer = setTimeout(check, Math.min(50, Math.max(0, deadline - Date.now())));
+        void pause(Math.min(50, Math.max(0, deadline - Date.now()))).then(() => { if (turn === next) check(); });
       };
       pendingWaits.add(finish);
       observer = new MutationObserver(check);
@@ -770,7 +787,7 @@
           if (!next) throw new Error('No next-page control matched the selector.');
           if (next.hasAttribute('disabled') || next.getAttribute('aria-disabled') === 'true' || next.classList.contains('disabled')) throw new Error('The next-page control is disabled.');
           const target = await actionable(reference(next), 'click',deadline);
-          target.click();
+          clickElement(target);
           return {value:{clicked:true}};
         }
         if (args.action === 'scroll') {
@@ -791,7 +808,7 @@
               if(matches.length>1)throw new Error('Role locator must match exactly one visible element.');
               if(matches.length===1){target=reference(matches[0]);break;}
               if(Date.now()>=locatorDeadline)throw new Error('No visible element matched the exact role and name within 2 seconds.');
-              await new Promise(resolve=>setTimeout(resolve,25));
+              await pause(25);
             }
           }
           if (['fill','click','submit'].includes(args.action)) return handle({type:'action',method:args.action,ref:target,value:args.value,deadline});
@@ -844,7 +861,7 @@
         if (!HTMLFormElement.prototype.checkValidity.call(form)) throw new Error('Form validation failed; complete the required fields before submitting.');
         const submitter = el.matches('button,input') && ['submit','image'].includes(el.type) ? el : [...form.elements].find(node=>node.matches('button[type=submit],button:not([type]),input[type=submit]') && !node.disabled);
         HTMLFormElement.prototype.requestSubmit.call(form,submitter);
-      } else if (message.method === 'click') el.click();
+      } else if (message.method === 'click') clickElement(el);
       else if (message.method === 'fill') {
         if (typeof message.value !== 'string' || message.value.length > 100000) throw new Error('Invalid value.');
         el.focus();

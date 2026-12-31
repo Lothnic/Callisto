@@ -19,7 +19,8 @@ debug-enabled browser; it cannot upgrade a normal process automatically. See
 Source also supports [background work in a user-prepared agent window](../../docs/background-work.md).
 Preparation may focus it once; return to another window to start. Pause, View and
 Take back retain control. Concurrent native work is currently verified on Zen X11
-only; same-window inactive tabs and minimized windows remain unsupported.
+only. From add-on version 0.4.5, agents can also work [in tabs behind the one you
+look at](../../docs/full-browser-control.md#work-beside-your-agents).
 
 `callisto-firefox-tab-mcp` is intended to work with a Firefox or Zen browser
 that is already running, using its current profile, tabs and logged-in sessions.
@@ -52,7 +53,7 @@ For normal use, install [Callisto Bridge from Mozilla Add-ons](https://addons.mo
 and follow the [bridge installer and host setup](../../docs/getting-started.md).
 The store add-on remains installed across browser restarts. Ask your agent for
 the `pair` operation, enter the code in the popup, choose **Connect and allow full
-access** and confirm the permissions. In versions before 0.5.0, connect and then
+access** and confirm the permissions. In versions before 0.4.5, connect and then
 choose **Enable full browser control**. **Stop agent access** ends the access.
 
 For development, open `about:debugging` → **This Firefox** → **Load Temporary
@@ -274,9 +275,8 @@ an uncertain outcome and must be inspected before retrying.
 Existing controlled tabs receive a `[Callisto]` title marker, restored on release.
 A page that keeps rewriting its own title keeps it, without the marker.
 A separate, explicitly requested `window_create` uses a labelled window in the
-same browser profile. Control is scoped to that window's active tab; a different
-focused window does not change the target. A minimized or hidden document can
-still reject input. Use `window_close` with the returned window ID for cleanup,
+same browser profile. A different focused window or active tab does not change the
+target. Use `window_close` with the returned window ID for cleanup,
 rather than closing its tabs individually.
 
 **Zen mirrors pinned tabs into newly created windows.** An agent window is not
@@ -295,13 +295,13 @@ the add-on settings when needed.
 
 `callisto_browser` provides these actions:
 
-- `tabs_list`, `tab_select`, `tab_create`, `tab_close`. Selecting a tab also
-  makes it the active tab of its window. Creation accepts `cookie_store_id` to preserve a
+- `tabs_list`, `tab_select`, `tab_create`, `tab_close`. Selected and created tabs
+  stay behind the active tab. Creation accepts `cookie_store_id` to preserve a
   chosen Firefox container; tab listings include each tab's cookie store.
   Without an explicit store, new tabs inherit the controlled tab's store.
   `window_create` creates an explicitly requested window labelled `[Callisto]`.
   Creation never moves an existing tab into a new cookie store.
-- `back`, `forward`, `reload`, `screenshot` on the controlled active tab.
+- `back`, `forward`, `reload`, `screenshot` on the controlled tab.
   Screenshots return MCP image content.
 - `cookies_list`, `cookie_set`, `cookie_remove` for an explicit HTTP(S) URL and
   optional cookie store. Cookie values can include authentication secrets.
@@ -309,8 +309,8 @@ the add-on settings when needed.
   results. `download` accepts an HTTP(S) URL and opens a Save As prompt.
 
 `callisto_page` adds viewport scrolling, synthetic hover, select by option
-value, checkbox state, bounded visible body text and text search. The page must
-be active. In the default DOM mode, input is synthetic; sites can reject it or
+value, checkbox state, bounded visible body text and text search. In the
+default DOM mode, input is synthetic; sites can reject it or
 behave differently. Explicit `callisto_input` enablement uses browser-mediated
 input for hover, select and check as well as click, fill and press.
 

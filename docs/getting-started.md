@@ -68,7 +68,7 @@ use `--backend chromium`; it requires npm and a separate Chrome/Chromium browser
 ### Updating
 
 Full access needs the add-on from Mozilla Add-ons and the local runtime. From
-add-on version 0.5.0 it comes with connecting; see
+add-on version 0.4.5 it comes with connecting; see
 [Full browser control](full-browser-control.md) for earlier versions.
 
 To install the updated runtime alongside an existing source installation:
@@ -160,7 +160,7 @@ Pairing and access are saved across MCP sessions and restarts. **Stop agent
 access** ends the access until you allow it again. Built-in browser pages cannot
 be used. A temporary add-on is removed when the browser exits.
 
-In versions before 0.5.0, the button is **Connect runtime**. Then choose **Enable
+In versions before 0.4.5, the button is **Connect runtime**. Then choose **Enable
 full browser control**, or **Share this tab** on the page the agent should use.
 
 ### First trial in Zen
@@ -204,8 +204,8 @@ task-specific coverage checks.
 Tell the agent which existing tab and task you intend, for example: “Use my open
 application form tab and fill the address fields.” The tab retains its current
 profile, container and login. Each MCP connection has its own tab ownership;
-another session cannot select or close that owned tab. Input requires the tab to
-be active in its window. Browser access is powerful: the agent acts with the
+another session cannot select or close that owned tab. You can use other tabs
+while an agent works; see [how that looks and its limits](full-browser-control.md#work-beside-your-agents). Browser access is powerful: the agent acts with the
 page's account privileges. The extension's **Stop agent access** releases all agent
 tabs; `callisto_close` releases the calling session's tab.
 
@@ -231,7 +231,9 @@ longer wait, raise the host's own limit for tool calls first; in Codex, that is
   reconnects by itself.
 - **Agents have no access:** open the Callisto popup and choose **Allow full
   access**, then confirm the permissions. This is needed once after an update from
-  a version before 0.5.0, and after **Stop agent access**.
+  a version before 0.4.5, and after **Stop agent access**.
+- **`approval_needed`:** you chose to decide about each site. Open the Callisto
+  popup and choose **Allow** or **Refuse** for the site that it names.
 - **The page does not allow add-ons:** Firefox-protected pages, including `addons.mozilla.org` and `about:` pages,
   remain inaccessible under default browser settings even with full control.
   Complete those steps yourself or use another supported browser automation path.

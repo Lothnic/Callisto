@@ -100,7 +100,8 @@ try:
     manifest=json.loads(data);manifest['permissions']=list(dict.fromkeys(manifest['permissions']+['<all_urls>','tabs','tabHide','cookies','bookmarks','history','downloads','webRequest','webRequestBlocking']));data=json.dumps(manifest).encode()
    if name=='browser-control.js':data+=b'\nconst fixtureControlOriginal=browserControl;browserControl=async(...args)=>{const result=await fixtureControlOriginal(...args);if(args[0].action==="tabs_list")result.fixture_extension_url=browser.runtime.getURL("options.html");return result;};'
    if name=='background.js':
-    data=data.replace(b'browser.runtime.onMessage.addListener(async message => {',b'browser.runtime.onMessage.addListener(async message => {if(message.type==="fixture-control")return fixtureUIControl(message.args);')
+    assert data.count(b'browser.runtime.onMessage.addListener(async (message,sender) => {')==1
+    data=data.replace(b'browser.runtime.onMessage.addListener(async (message,sender) => {',b'browser.runtime.onMessage.addListener(async (message,sender) => {if(message.type==="fixture-control")return fixtureUIControl(message.args);')
     data+=b'\nasync function fixtureUIControl(args){if(args.action==="fixture_full_access")return setFullBrowserAccess(args.enabled===true);if(args.action==="fixture_hide_tab")return browser.tabs.hide(args.tab_id);throw Error("Unknown fixture control");}'
     data+=('\nsetTimeout(async () => { try { await browser.storage.local.set({callistoAgentContainersEnabled:true}); await pair('+json.dumps(pair)+'); await share(); } catch(e) { console.error(e); } }, 1000);').encode()
    z.writestr(name,data)
@@ -297,7 +298,9 @@ try:
  assert next(t for t in value(tool('callisto_browser',{'action':'tabs_list'}))['tabs'] if t['id']==full_tab['id'])['hidden']
  value(tool('callisto_browser',{'action':'tab_select','tab_id':full_tab['id']}))
  assert value(tool('callisto_snapshot'))['url']==target+'?full-mode=1'
- assert not next(t for t in value(tool('callisto_browser',{'action':'tabs_list'}))['tabs'] if t['id']==full_tab['id'])['hidden']
+ # The agent works in the hidden tab; the person's tab stays in front.
+ full_state=next(t for t in value(tool('callisto_browser',{'action':'tabs_list'}))['tabs'] if t['id']==full_tab['id'])
+ assert full_state['hidden'] and not full_state['active'],full_state
  value(tool('callisto_browser',{'action':'tab_select','tab_id':original}))
  value(tool('callisto_browser',{'action':'tab_close','tab_id':full_tab['id']}))
  blank_tab=value(tool('callisto_browser',{'action':'tab_create'}))

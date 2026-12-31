@@ -58,7 +58,7 @@ explicit rollback using `--version`.
 For a local Linux x64 alpha build, checksum verification, installation and
 read-only diagnostics, follow [the alpha guide](alpha-guide.md). The installer
 accepts `--from-dir` for these artifacts or an explicit prerelease tag such as
-`--version v0.4.0-alpha.1`; default discovery still excludes prereleases.
+`--version v0.4.5-alpha.1`; default discovery still excludes prereleases.
 `node scripts/callisto.mjs doctor zen` checks the runtime loader and package files
 without connecting to a browser or reading pairing credentials.
 

@@ -22,8 +22,9 @@ Version **0.3.1** adds the Callisto orbital icons for the toolbar
 and add-on manager.
 The same icons are in `packages/firefox-rs/extension/` for the store listing.
 
-Version **0.5.0**, not published yet, gives agents
-[full access](full-browser-control.md) when you connect.
+Version **0.4.5**, not published yet, gives agents
+[full access](full-browser-control.md) when you connect, and lets them work in
+tabs behind the one you look at. You can also decide about each site.
 
 The store version, **0.4.0**, reads and uses frames, closed shadow roots
 and text inside web components, returns what an action changed, and keeps a tab
