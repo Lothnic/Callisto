@@ -8,6 +8,7 @@
 - Open a new tab when an agent without a tab navigates, instead of replacing the page that the person is on. Refuse a tab that another agent uses.
 - Select, create and navigate tabs without taking the focus from the person's window. `tab_activate` and `window_create` still bring a window forward.
 - Move single-tab sharing to **Limit agents to one tab** in the popup, and remove the page menu entry and its `menus` permission.
+- Leave the title alone on a page that keeps rewriting it, such as one that keeps an unread count first. Before, the page and the `[Callisto]` marker rewrote the title without end, which hung the tab and could use all memory.
 
 ## 0.4.0
 

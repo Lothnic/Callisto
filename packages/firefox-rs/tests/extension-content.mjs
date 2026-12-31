@@ -281,5 +281,33 @@ try {
   assert.match((await interrupted).error,/Sharing stopped/);
   assert.equal(await page.title(),'Site updated');
   assert.match((await invoke({type:'action',method:'click',ref:ref('Send')})).error, /sharing stopped/i);
+  // A page can insist on its own title. Neither side may keep rewriting it: that hangs the tab
+  // and, with a page that adds a prefix, grows the title until the browser runs out of memory.
+  for (const [name,restore,free] of [
+    ['prefix',"if(!document.title.startsWith('(3) '))document.title='(3) '+document.title","(3) Next"],
+    ['exact',"if(document.title!==window.wanted)document.title=window.wanted","Next"]
+  ]) {
+    const rival=await browser.newPage();
+    await rival.setContent('<title>(3) Inbox</title><p>Mail</p>');
+    await rival.evaluate(restore=>{
+      window.browser={runtime:{onMessage:{addListener(fn){window.callistoListener=fn;}}}};
+      window.wanted=document.title;window.rewrites=0;
+      const insist=new Function(restore);
+      new MutationObserver(()=>{if(++window.rewrites<200)insist();}).observe(document.head,{childList:true,subtree:true,characterData:true});
+    },restore);
+    await rival.addScriptTag({path:fileURLToPath(new URL('../extension/content.js',import.meta.url))});
+    const send=message=>rival.evaluate(m=>window.callistoListener(m),message);
+    await send({type:'ping'});
+    await rival.waitForTimeout(100);
+    const {rewrites,title}=await rival.evaluate(()=>({rewrites:window.rewrites,title:document.title}));
+    assert(rewrites<20,`${name}: the page and Callisto rewrote the title ${rewrites} times`);
+    assert(title.length<40,`${name}: the title grew to ${title.length} characters`);
+    assert.equal((await send({type:'action',method:'snapshot'})).value.title,'(3) Inbox');
+    await rival.evaluate(()=>{window.wanted='Next';document.title='Next';});
+    await send({type:'revoke'});
+    await rival.waitForTimeout(50);
+    assert.equal(await rival.title(),free);
+    await rival.close();
+  }
   console.log('DOM bridge checks passed (disposable Chromium).');
 } finally { await browser.close(); }
