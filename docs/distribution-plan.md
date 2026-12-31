@@ -31,7 +31,7 @@ browser. Chromium's current connected mode also depends on the installed browse
 CLI and extension, and opens an agent-owned tab rather than adopting an
 existing one. Firefox's temporary add-on is removed on browser exit. The
 current persistent Firefox relay pairing survives MCP and relay restarts, but
-permanent installation is available for AMO 0.4.0. Disposable persistent Firefox/Zen
+permanent installation is available for AMO 0.4.5. Disposable persistent Firefox/Zen
 profiles now cover browser restart and extension reload; Zen also covers a
 forced crash. This is not evidence from personal production profiles.
 

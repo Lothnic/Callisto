@@ -68,7 +68,7 @@
   </svg>
 
   <div class="hero-content">
-    <div class="hero-eyebrow"><span class="blink-dot"></span> latest version v0.4.0</div>
+    <div class="hero-eyebrow"><span class="blink-dot"></span> latest version v0.4.5</div>
     <h1>A Browser Runtime<br>For Your Agent</h1>
     <p class="hero-sub">
       Give your existing agent a way to navigate, read, and act on the web.
@@ -462,21 +462,21 @@
     <div class="container zen-layout">
       <div class="zen-intro">
         <h2 id="zen-title" class="display">Work In Your<br>Zen Or Firefox Tab.</h2>
-        <p>Keep the tab, profile and login you already use. Pair the local bridge, then share one tab or enable full browser control for website tabs.</p>
+        <p>Keep the tab, profile and login you already use. Pair the local bridge to let your agents use your website tabs, or limit them to one tab.</p>
         <p><a href="https://addons.mozilla.org/en-US/firefox/addon/callisto/">Get Callisto Bridge from Mozilla Add-ons ↗</a>, then install the local bridge below. Trusted input needs a deliberately debug-enabled browser.</p>
         <a class="zen-guide" href="https://github.com/Lothnic/callisto/blob/main/docs/getting-started.md">Set up Zen or Firefox <span aria-hidden="true">↗</span></a>
-        <p>The latest version is <strong>0.4.0</strong>. It reads and uses frames from other sites and web components, and tells the agent what an action changed. <a href="https://github.com/Lothnic/Callisto/blob/main/docs/full-browser-control.md">Full browser control</a> can select, activate and create tabs. Use the store add-on with the updated local runtime.</p>
+        <p>The latest version is <strong>0.4.5</strong>. Agents work in tabs behind the one you look at, and each agent’s tabs get their own group. Connecting gives your agents <a href="https://github.com/Lothnic/Callisto/blob/main/docs/full-browser-control.md">full access</a>; you can make them ask before they use a new site. Use the store add-on with the updated local runtime.</p>
       </div>
       <div>
         <dl class="zen-features">
-          <div><dt>Work alongside your agent</dt><dd>Prepare a separate agent window, then return to your work. Preparation may focus it once. View pauses the task before showing it; Pause and Take back keep you in control. Concurrent use is verified on Zen with Linux X11.</dd></div>
-          <div><dt>Trusted input</dt><dd>Native typing, form controls and pagination under the same sharing controls. Stop sharing revokes new input; an action already sent may finish.</dd></div>
+          <div><dt>Work alongside your agent</dt><dd>With full access, agents work in tabs behind yours while you use another one. To limit an agent to one tab, prepare a separate window for it; Pause and Take back keep you in control.</dd></div>
+          <div><dt>Trusted input</dt><dd>Native typing, form controls and pagination under the same access controls. Stop agent access revokes new input; an action already sent may finish.</dd></div>
           <div><dt>Useful observations</dt><dd>Scope a snapshot, follow a stable captured revision, or read a compact diff. Shadow roots and visible frames are included, also from other sites.</dd></div>
           <div><dt>Network &amp; APIs</dt><dd>Inspect scoped traffic, compare requests and export draft OpenAPI. Explicit same-origin GET/HEAD replay uses the page session and refuses redirects.</dd></div>
           <div><dt>Explicit recovery</dt><dd>Uncertain writes are never replayed. Lost sharing requires reacquisition; trusted mode never silently switches to synthetic input.</dd></div>
           <div><dt>Failure evidence</dt><dd>Keep private action logs, HAR, screenshots and DOM checkpoints. Interrupted actions report unknown outcomes and missing evidence.</dd></div>
         </dl>
-        <p class="zen-validation">A one-minute Zen X11 fixture completed 92 native form cycles alongside exact human typing and continued video playback. Inactive tabs, minimized windows and other desktops remain unverified. <a href="https://github.com/Lothnic/callisto/blob/main/docs/background-work.md">Background work and limits</a>.</p>
+        <p class="zen-validation">A one-minute Zen X11 fixture completed 92 native form cycles alongside exact human typing and continued video playback. Work in tabs behind the active one is tested in Firefox and Zen on Linux. Minimized windows and other desktops remain unverified. <a href="https://github.com/Lothnic/callisto/blob/main/docs/background-work.md">Background work and limits</a>.</p>
         <p class="zen-validation">Persistent test profiles cover cancellation, relay loss, extension reload, browser restart and lost tabs; Zen also covers a forced crash. Observation bytes are measured separately from model usage. The matched local pilot connects a signed-in Codex host to native Callisto and browse MCP tools, recording host usage and visible traces. Small fixtures do not establish broad parity or billed-cost savings.</p>
         <a class="zen-guide" href="https://github.com/Lothnic/callisto/blob/main/docs/zen-advanced-runtime.md">Read capabilities and limits <span aria-hidden="true">↗</span></a>
         <p><a class="zen-guide" href="https://github.com/Lothnic/callisto/blob/main/docs/alpha-guide.md">Build and install the Linux alpha <span aria-hidden="true">↗</span></a></p>
@@ -598,7 +598,7 @@
             <li><a href="#setup-addon" data-setup-go="0"><span>01</span> Install the add-on</a></li>
             <li><a href="#setup-bridge" data-setup-go="1"><span>02</span> Install the bridge</a></li>
             <li><a href="#setup-agent" data-setup-go="2"><span>03</span> Restart your agent</a></li>
-            <li><a href="#setup-pair" data-setup-go="3"><span>04</span> Pair and share</a></li>
+            <li><a href="#setup-pair" data-setup-go="3"><span>04</span> Pair and allow access</a></li>
             <li><a href="#setup-verify" data-setup-go="4"><span>05</span> Read your first page</a></li>
           </ol>
           <p class="setup-progress" role="status" aria-live="polite" hidden></p>
@@ -643,25 +643,25 @@
           </section>
 
           <section class="setup-panel" id="setup-pair" aria-labelledby="setup-pair-title">
-            <h3 id="setup-pair-title" tabindex="-1">Connect, then choose access.</h3>
-            <p>Open Callisto’s toolbar popup. Paste the pairing code into <strong>Pairing code</strong> and choose <strong>Connect runtime</strong>. Enter the code only in the add-on.</p>
-            <p>Open a regular website you want your agent to use, then choose one of these options in Callisto:</p>
+            <h3 id="setup-pair-title" tabindex="-1">Connect and allow access.</h3>
+            <p>Open Callisto’s toolbar popup. Paste the pairing code into <strong>Pairing code</strong> and choose <strong>Connect and allow full access</strong>. Enter the code only in the add-on, then confirm the permissions your browser asks for. The badge shows ALL.</p>
+            <p>Full access covers every site you are signed in to, and your cookies, history, bookmarks and downloads. To give less, use one of these in the popup:</p>
             <dl class="setup-access">
-              <div><dt>Share this tab</dt><dd>Let the agent work with this page. Enable Allow navigation if the task needs to follow links or load another page.</dd></div>
-              <div><dt>Enable full browser control</dt><dd>Approve the browser permissions to let agents select, activate and create website tabs without sharing each tab separately. The badge shows ALL while active.</dd></div>
+              <div><dt>Ask me before agents use a new site</dt><dd>Decide about each site when an agent first wants to use it.</dd></div>
+              <div><dt>Limit agents to one tab</dt><dd>Open the page, then choose Share only this tab. Enable Allow navigation if the task needs to follow links or load another page.</dd></div>
             </dl>
-            <p><strong>Stop sharing</strong> releases agent control and turns off full control. Browser-protected pages, including Mozilla Add-ons and <code>about:</code> pages, remain unavailable.</p>
+            <p><strong>Stop agent access</strong> ends access for every agent until you allow it again. Browser-protected pages, including Mozilla Add-ons and <code>about:</code> pages, remain unavailable.</p>
             <div class="setup-step-actions"><a href="#setup-agent" data-setup-go="2">Back</a><a href="#setup-verify" class="setup-next" data-setup-go="4">Next: check the connection <span aria-hidden="true">→</span></a></div>
           </section>
 
           <section class="setup-panel" id="setup-verify" aria-labelledby="setup-verify-title">
             <h3 id="setup-verify-title" tabindex="-1">Read your first page.</h3>
-            <p>Keep the shared website tab active and send this to your agent:</p>
+            <p>Send this to your agent. It opens the page in a new tab:</p>
             <div class="code-block">
-              <button type="button" class="copy-btn" id="setup-verify-copy" data-copy="Use Callisto Zen. Check the browser connection, then inspect the shared page. Tell me the page title and one thing you can see. If it is not ready, report what is missing.">Copy</button>
-              <pre><code id="setup-verify-prompt">Use Callisto Zen. Check the browser connection, then inspect the shared page. Tell me the page title and one thing you can see. If it is not ready, report what is missing.</code></pre>
+              <button type="button" class="copy-btn" id="setup-verify-copy" data-copy="Use Callisto Zen. Check the browser connection, then open https://example.com and tell me its page heading. If the browser is not connected, report what is missing.">Copy</button>
+              <pre><code id="setup-verify-prompt">Use Callisto Zen. Check the browser connection, then open https://example.com and tell me its page heading. If the browser is not connected, report what is missing.</code></pre>
             </div>
-            <p>You’re connected when the agent reports <code>connected: true</code>, <code>sharing: true</code> and <code>ready: true</code>, and describes the page you shared. This website cannot check your local connection itself.</p>
+            <p>You’re connected when the agent reports <code>connected: true</code> and <code>fullAccess: true</code>, and gives the heading “Example Domain”. This website cannot check your local connection itself.</p>
             <p>If something is missing, <a href="https://github.com/Lothnic/Callisto/blob/main/docs/getting-started.md#troubleshooting">follow the connection troubleshooting guide</a>. Once it works, ask your agent to do your task.</p>
             <div class="setup-step-actions"><a href="#setup-pair" data-setup-go="3">Back</a><a class="setup-next" href="https://github.com/Lothnic/Callisto/blob/main/docs/README.md">Explore the docs <span aria-hidden="true">↗</span></a></div>
           </section>
@@ -695,7 +695,7 @@
             <span class="faq-question-text">Does it use my browser or my logins?</span>
             <svg class="faq-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.5"/></svg>
           </summary>
-          <div class="faq-answer-wrap"><div class="faq-answer"><p>The installer defaults to the Firefox/Zen bridge, which shares an existing tab and its login after pairing and permission. <a href="https://addons.mozilla.org/en-US/firefox/addon/callisto/">Get Callisto Bridge from Mozilla Add-ons</a>; the local runtime is installed separately. Optional trusted input follows the same sharing controls and requires a debugging endpoint. Choose <code>--backend chromium</code> for isolated Chromium Mini; that backend does not pair with this extension. <a href="https://github.com/Lothnic/Callisto/blob/main/packages/firefox-rs/README.md">Read Firefox and Zen setup ↗</a></p></div></div>
+          <div class="faq-answer-wrap"><div class="faq-answer"><p>The installer defaults to the Firefox/Zen bridge, which lets your agents use your existing tabs and logins after pairing and permission. <a href="https://addons.mozilla.org/en-US/firefox/addon/callisto/">Get Callisto Bridge from Mozilla Add-ons</a>; the local runtime is installed separately. Optional trusted input follows the same access controls and requires a debugging endpoint. Choose <code>--backend chromium</code> for isolated Chromium Mini; that backend does not pair with this extension. <a href="https://github.com/Lothnic/Callisto/blob/main/packages/firefox-rs/README.md">Read Firefox and Zen setup ↗</a></p></div></div>
         </details>
         <details class="faq-item">
           <summary class="faq-question">
@@ -727,7 +727,7 @@
             <span class="faq-question-text">What is actually shipped today?</span>
             <svg class="faq-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.5"/></svg>
           </summary>
-          <div class="faq-answer-wrap"><div class="faq-answer"><p>Source includes Chromium Mini and the Firefox/Zen bridge, structured actions, bounded snapshots, batches and evidence tooling. The Zen bridge adds optional trusted input and scoped API inspection. The latest extension version is 0.4.0, and the source installer builds the local bridge. Local Linux alpha packaging and persistent-profile recovery checks are available. Validating store upgrades and production profiles, Windows support, and full Playwright compatibility remain open. <a href="https://github.com/Lothnic/callisto/blob/main/roadmap.md">Read the roadmap</a>.</p></div></div>
+          <div class="faq-answer-wrap"><div class="faq-answer"><p>Source includes Chromium Mini and the Firefox/Zen bridge, structured actions, bounded snapshots, batches and evidence tooling. The Zen bridge adds optional trusted input and scoped API inspection. The latest extension version is 0.4.5, and the source installer builds the local bridge. Local Linux alpha packaging and persistent-profile recovery checks are available. Validating store upgrades and production profiles, Windows support, and full Playwright compatibility remain open. <a href="https://github.com/Lothnic/callisto/blob/main/roadmap.md">Read the roadmap</a>.</p></div></div>
         </details>
       </div>
     </div>

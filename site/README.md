@@ -56,8 +56,8 @@ Then visit <http://127.0.0.1:8087/>.
   Run `node --test scripts/site-install.test.mjs` for backend, host registration,
   path-preservation and failed-build coverage. A real Linux source install and
   OpenCode registration are recorded in `eval/reports/installer-2026-11-16.md`.
-- Do not imply inactive-tab, minimized-window or cross-platform support; see
-  `docs/background-work.md`.
+- Work in inactive tabs is tested in Firefox and Zen on Linux only. Do not imply
+  minimized-window or cross-platform support; see `docs/background-work.md`.
 - Keep source availability, signed distribution and benchmark results distinct.
   The 15 November recovery and observation-size checks are not a browse comparison.
 - Keep the Mozilla link visible and say that the extension needs the separately
