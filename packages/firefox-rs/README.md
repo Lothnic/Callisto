@@ -272,6 +272,7 @@ an uncertain outcome and must be inspected before retrying.
 ## Agent tabs, windows and containers
 
 Existing controlled tabs receive a `[Callisto]` title marker, restored on release.
+A page that keeps rewriting its own title keeps it, without the marker.
 A separate, explicitly requested `window_create` uses a labelled window in the
 same browser profile. Control is scoped to that window's active tab; a different
 focused window does not change the target. A minimized or hidden document can

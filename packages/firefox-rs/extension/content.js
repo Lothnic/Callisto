@@ -21,14 +21,29 @@
   const titlePrefix = '[Callisto] ';
   const hasTitleMarker = title => title === titlePrefix.trimEnd() || title.startsWith(titlePrefix);
   const withoutTitleMarker = title => title === titlePrefix.trimEnd() ? '' : title.startsWith(titlePrefix) ? title.slice(titlePrefix.length) : title;
-  let marked = false;
-  const titleObserver = new MutationObserver(() => {
-    if (marked && !hasTitleMarker(document.title)) document.title = titlePrefix + document.title;
-  });
+  // Some pages rewrite their title whenever it changes, for example to keep an unread count
+  // first. Restoring the marker each time would never end: it hangs the tab, and a page that
+  // adds to the title makes it grow until memory runs out. Such a page keeps its own title.
+  let marked = false, contested = false, pageTitle = null, restores = 0, restoresSince = 0;
+  function showMarker() {
+    const title = document.title;
+    if (contested || hasTitleMarker(title)) return;
+    const shown = pageTitle === null ? null : (titlePrefix + pageTitle).trimEnd();
+    if (shown && title.includes(shown)) {
+      contested = true;
+      document.title = pageTitle || title.replace(shown, '').trim();
+      return;
+    }
+    if (Date.now() - restoresSince > 1000) { restoresSince = Date.now(); restores = 0; }
+    if (++restores > 5) { contested = true; return; }
+    pageTitle = title;
+    document.title = titlePrefix + title;
+  }
+  const titleObserver = new MutationObserver(() => { if (marked) showMarker(); });
   function mark() {
     if (window !== window.top) return;
     marked = true;
-    if (!hasTitleMarker(document.title)) document.title = titlePrefix + document.title;
+    showMarker();
     titleObserver.observe(document.head,{childList:true,subtree:true,characterData:true});
   }
   function unmark() {
