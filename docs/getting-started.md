@@ -74,7 +74,7 @@ add-on version 0.4.5 it comes with connecting; see
 To install the updated runtime alongside an existing source installation:
 
 ```sh
-curl -fsSL https://callisto.lothnic.dev/install.sh | CALLISTO_INSTALL_DIR="$HOME/.local/share/callisto-zen-0.4.0" bash -s -- --backend zen --host opencode
+curl -fsSL https://callisto.lothnic.dev/install.sh | CALLISTO_INSTALL_DIR="$HOME/.local/share/callisto-zen-0.4.5" bash -s -- --backend zen --host opencode
 ```
 
 Run from your OpenCode project; the CLI registers `callisto-zen` using the

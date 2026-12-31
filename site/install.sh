@@ -2,7 +2,7 @@
 # Install the pinned experimental Callisto MCP runtime from its public repository.
 set -euo pipefail
 
-revision='3326bf68fefda9414300ecfec574f826b740ba69'
+revision='24d840155256bd706d3a3aafb258ad8f9970ca34'
 repository='https://github.com/Lothnic/Callisto.git'
 backend='zen'
 host=''
@@ -111,8 +111,8 @@ if [ "$backend" = chromium ]; then
   printf 'It does not pair with the Firefox/Zen extension. Use --backend zen for existing Firefox/Zen tabs.\n'
 else
   printf '\nInstall Callisto Bridge in Firefox 140+ or a compatible Zen build:\nhttps://addons.mozilla.org/en-US/firefox/addon/callisto/\n'
-  printf 'Restart your agent/MCP connection, ask it for the Callisto pairing code, then enter the code in the extension and choose Connect runtime.\n'
-  printf 'On a regular website, choose Share this tab, or enable Full browser control to let agents select, activate and create website tabs.\n'
+  printf 'Restart your agent/MCP connection, ask it for the Callisto pairing code, then enter the code in the extension and choose Connect and allow full access.\n'
+  printf 'Your agents can then use all website tabs. To give less access, choose Limit agents to one tab or Ask me before agents use a new site in the extension.\n'
   printf 'Firefox-protected pages, including addons.mozilla.org and about: pages, remain unavailable.\n'
   printf 'If you previously configured Chromium Mini, disable that old MCP entry or explicitly ask your agent to use callisto-%s.\n' "$backend"
 fi

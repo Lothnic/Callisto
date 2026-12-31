@@ -1,10 +1,10 @@
 # Published Firefox and Zen add-on
 
 [Install Callisto Bridge from Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/callisto/).
-On 30 December 2026, Mozilla's public API reports version **0.4.0** as public,
+On 31 December 2026, Mozilla's public API reports version **0.4.5** as public,
 with Firefox 140+ compatibility. The downloaded XPI matches Mozilla's SHA-256
 and contains Mozilla signature files. Its scripts and other assets matched
-source revision `8df6ce1242fd3315e2ac4b4dfad58ebea6838a51`; its manifest
+source revision `24d840155256bd706d3a3aafb258ad8f9970ca34`; its manifest
 matched after parsing JSON. The add-on ID
 remains `callisto-tab-bridge@lothnic.dev`.
 
@@ -22,15 +22,15 @@ Version **0.3.1** adds the Callisto orbital icons for the toolbar
 and add-on manager.
 The same icons are in `packages/firefox-rs/extension/` for the store listing.
 
-Version **0.4.5**, not published yet, gives agents
+The store version, **0.4.5**, gives agents
 [full access](full-browser-control.md) when you connect, and lets them work in
 tabs behind the one you look at. You can also decide about each site.
 
-The store version, **0.4.0**, reads and uses frames, closed shadow roots
+Version **0.4.0** reads and uses frames, closed shadow roots
 and text inside web components, returns what an action changed, and keeps a tab
 shared when a page does not load. The [changelog](../CHANGELOG.md) has the full
 list. The add-on and the bridge can be updated in either order: the current
-bridge works with 0.3.1, and 0.4.0 works with older bridges. The new features
+bridge works with 0.3.1 and later, and 0.4.5 works with older bridges. The new features
 need both.
 
 ## Install and connect
@@ -40,8 +40,7 @@ need both.
    [setup guide](getting-started.md). The website's source installer defaults
    to the Firefox/Zen bridge; Chromium Mini does not pair with this extension.
 3. Restart the agent's MCP connection, request `callisto_pair`, enter its code
-   in the extension. In 0.4.0, then choose **Enable full browser control** or
-   **Share this tab**.
+   in the extension and choose **Connect and allow full access**.
 
 Installing the add-on alone does not install the runtime or provide a model.
 The browser asks you to confirm the permissions. Network inspection is a
@@ -66,5 +65,5 @@ capability negotiation in disposable Firefox/Zen profiles. Publication does
 not itself establish that those checks pass on every supported platform.
 
 Public metadata: [Mozilla add-on API](https://addons.mozilla.org/api/v5/addons/addon/callisto/).
-Verified 0.4.0 archive SHA-256:
-`d31bd08b51ce1e686bc1cf8617e1513d4edf2762caedde109eaf6725fb40dd0f`.
+Verified 0.4.5 archive SHA-256:
+`4061cd0d21a2a98bf5210ea603030d600906009280fb141dedcdae94e46b45f4`.
