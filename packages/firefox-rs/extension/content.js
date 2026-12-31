@@ -359,7 +359,9 @@
       try { return await checkActionable(ref, action, deadline, expectedLease); }
       catch (error) {
         // Only retry preconditions: an input event is never dispatched twice.
-        if (!/^(Target is moving\.|Target is covered or not receiving events\.|Frame is moving or detached\.|Frame is covered or outside the parent viewport\.)$/.test(error.message)) throw lastError && Date.now() >= deadline && /^(Action deadline|The page around this frame did not respond)/.test(error.message) ? lastError : error;
+        // A check that ran out of time says less than the reason before it. Its timer can end
+        // just before the deadline, so do not compare the clock again.
+        if (!/^(Target is moving\.|Target is covered or not receiving events\.|Frame is moving or detached\.|Frame is covered or outside the parent viewport\.)$/.test(error.message)) throw lastError && /^(Action deadline|The page around this frame did not respond)/.test(error.message) ? lastError : error;
         if (Date.now() >= deadline) throw error;
         lastError = error;
       }
