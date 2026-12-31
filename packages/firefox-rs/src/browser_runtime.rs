@@ -38,9 +38,12 @@ impl Controller {
                 .get("lease_id")
                 .is_some_and(|lease| *lease != binding.lease)
             || status["sharing"] != true
-            || status["active"] != true
         {
             bail!("Browser facility lease expired; no operation was replayed");
+        }
+        // The page was allowed when the operation began, so it has moved to another site.
+        if let Some(reason) = status["site_error"].as_str() {
+            bail!("The page changed to another site. The operation may have run and was not repeated. {reason}");
         }
         Ok(())
     }

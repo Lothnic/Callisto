@@ -41,7 +41,8 @@ try {
   const opened=await call(first,'navigate',{url:url+'first'});
   assert.match(opened.page.text,/Page \/first/);
   assert.equal(await fixture.script('return location.href'),settings);
-  await refused(second,'snapshot',{},/Another agent uses the active tab/);
+  // The first agent works behind this page, so it is still the active tab for the second one.
+  await refused(second,'snapshot',{},/does not allow add-ons/);
   const run=await call(second,'run',{steps:[{action:'navigate',url:url+'second'},{action:'click',role:'button',name:'Press'},{action:'wait_for',text:'Clicked'},{action:'read'}]});
   assert.match(run.passage.text,/Page \/second/);
   assert.match((await call(first,'snapshot')).text,/Page \/first/);
@@ -58,6 +59,8 @@ try {
 
     // Stop holds, also after a restart and for tabs that an agent asks for by id.
     await fixture.request(`/session/${fixture.session}/window`,{handle:fixture.handle});
+    // The page can still show that it reconnects.
+    await until(()=>fixture.script("return !document.querySelector('#stop').disabled && !document.querySelector('#access-actions').hidden"));
     await press('#stop');
     await until(async()=>!(await call(third,'status')).fullAccess);
     await refused(third,'navigate',{url},/stopped agent access/);

@@ -3,7 +3,8 @@
 <body data-surface="options"><main>
 <header><h1>Callisto</h1><span class="hint">Connection settings</span></header>
 <section id="connection" aria-labelledby="connection-title"><h2 id="connection-title">Checking connection…</h2><p id="connection-copy">Checking the local runtime.</p>
-<div class="actions" id="access-actions" hidden><button id="full-mode" class="primary" disabled>Allow full access</button><button id="stop" class="danger" disabled>Stop agent access</button></div></section>
+<div class="actions" id="access-actions" hidden><button id="full-mode" class="primary" disabled>Allow full access</button><button id="stop" class="danger" disabled>Stop agent access</button></div>
+<div id="site-access" hidden><label class="choice"><input type="checkbox" id="ask-sites"> Ask me before agents use a new site</label><div id="sites"></div></div></section>
 <section id="background-tasks" aria-label="Background tasks" hidden></section>
 <form id="pair-form"><label for="code">Pairing code</label><input id="code" autocomplete="off" spellcheck="false" maxlength="90" aria-describedby="code-hint access-hint" required><p class="hint" id="code-hint">Ask your agent for the Callisto pairing code. Paste it here; keep it out of screenshots and reports.</p><p class="hint" id="access-hint">Connecting gives your agents full access: they can read and change any website you are signed in to, and use your tabs, cookies, history, bookmarks and downloads. The browser asks you to confirm.</p><button id="pair" type="submit" class="primary">Connect and allow full access</button></form>
 <p id="notice" role="status" aria-live="polite"></p>

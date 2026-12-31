@@ -28,8 +28,10 @@ DOM input. See [Zen runtime usage](docs/zen-advanced-runtime.md).
 The Zen bridge supports a user-prepared agent window while you work in another
 window. Preparation may focus it once; background execution pauses if it comes
 forward. See [background work and verified limits](docs/background-work.md).
+From add-on version 0.4.5, agents also work
+[in tabs behind the one you look at](docs/full-browser-control.md#work-beside-your-agents).
 
-From add-on version 0.5.0, connecting gives your agents
+From add-on version 0.4.5, connecting gives your agents
 [full access](docs/full-browser-control.md) to website tabs, cookies, history,
 bookmarks and downloads. **Stop agent access** ends it. The popup can also limit
 agents to one tab.

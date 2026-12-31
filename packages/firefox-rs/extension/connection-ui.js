@@ -1,6 +1,6 @@
 'use strict';
 (() => {
- const byId=id=>document.getElementById(id);let state=null,busy=false,revision=0,taskRevision='',accessIntent=0,requestingFull=false;
+ const byId=id=>document.getElementById(id);let state=null,busy=false,revision=0,taskRevision='',siteRevision='',accessIntent=0,requestingFull=false;
  function notice(text,error=false){byId('notice').textContent=text;byId('notice').dataset.error=String(error);}
  function render(){
   if(!state)return;
@@ -10,17 +10,31 @@
      ['Runtime not connected','Start Callisto in your agent, then enter its pairing code below.']):
    state.full_access?['Agents have full access','They can open and use tabs, read and change websites you are signed in to, and use cookies, history, bookmarks and downloads. An action already sent may finish after you stop.']:
    tasks.length?[tasks.every(t=>t.paused)?'Background work paused':'Background control active','The agent can use only the tab in its window. View pauses it first.']:
-   count?[count===1?'Agents can use one tab':`Agents can use ${count} tabs`,'Keep a shared tab active in its window while an agent uses it.']:
+   count?[count===1?'Agents can use one tab':`Agents can use ${count} tabs`,'Agents keep working in a shared tab while you use other tabs.']:
    ['Connected · agents have no access','Allow full access, or limit agents to one tab below.'];
   byId('connection-title').textContent=title;byId('connection-copy').textContent=copy;
   byId('pair-form').hidden=!!state.paired;
   byId('access-actions').hidden=!state.connected;
   if(byId('share'))byId('share').disabled=!state.connected||busy;
   if(byId('background-start'))byId('background-start').disabled=!state.connected||busy;
-  renderTasks(tasks);
+  renderTasks(tasks);renderSites();
   byId('stop').disabled=!count&&!tasks.length&&!state.full_access&&!requestingFull;byId('pair').disabled=busy;byId('forget').disabled=!state.paired||busy;
   byId('full-mode').hidden=!!state.full_access;byId('full-mode').disabled=busy;
   for(const key of ['navigation','network','containers'])byId(key+'-state').textContent=state.permissions[key]?'Enabled':'Not granted';
+ }
+ function renderSites(){
+  byId('site-access').hidden=!state.full_access;byId('ask-sites').checked=!!state.ask_sites;byId('ask-sites').disabled=busy;
+  const sites=state.sites??[],signature=JSON.stringify(sites);if(signature===siteRevision)return;siteRevision=signature;
+  const root=byId('sites');root.replaceChildren();
+  for(const {site,allowed,client} of sites){
+   const row=document.createElement('div'),text=document.createElement('p'),actions=document.createElement('div');row.className='site';actions.className='actions';
+   text.textContent=allowed===null?`${client} wants to use ${site}`:`${site}: ${allowed?'allowed':'refused'}`;
+   for(const [label,decision] of allowed===null?[['Allow',true],['Refuse',false]]:[['Ask again',null]]){
+    const button=document.createElement('button');button.textContent=label;button.setAttribute('aria-label',`${label} ${site}`);
+    button.addEventListener('click',()=>perform(()=>browser.runtime.sendMessage({type:'site-decision',site,allowed:decision})));actions.append(button);
+   }
+   row.append(text,actions);root.append(row);
+  }
  }
  function renderTasks(tasks){
   const signature=JSON.stringify(tasks);if(signature===taskRevision)return;taskRevision=signature;
@@ -62,6 +76,7 @@
  byId('full-mode').addEventListener('click',()=>{if(!busy)allowFull(()=>send({type:'allow-full'}));});
  byId('background-start')?.addEventListener('click',()=>perform(async()=>{if(!(await browser.permissions.request({permissions:['tabs']})))return {message:'Tab management was not granted. The tab stays where it is.'};return browser.runtime.sendMessage({type:'background-share'});}));
  byId('share')?.addEventListener('click',()=>perform(()=>browser.runtime.sendMessage({type:'share'})));
+ byId('ask-sites').addEventListener('change',event=>{const enabled=event.target.checked;void perform(()=>browser.runtime.sendMessage({type:'ask-sites',enabled}));});
  // Revocation stays available even while another operation is pending.
  byId('stop').addEventListener('click',async()=>{accessIntent++;requestingFull=false;try{notice((await browser.runtime.sendMessage({type:'stop'})).message);}catch(error){notice(error.message,true);}await refresh();});
  byId('forget').addEventListener('click',()=>perform(()=>browser.runtime.sendMessage({type:'forget'})));

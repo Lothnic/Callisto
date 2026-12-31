@@ -50,6 +50,22 @@ impl std::fmt::Display for TimedOut {
 }
 impl std::error::Error for TimedOut {}
 
+/// The program that an agent runs in.
+#[derive(Clone, Default)]
+struct Host {
+    name: Option<String>,
+    /// It can put a question to the person during a tool call.
+    asks: bool,
+}
+impl Host {
+    fn from_initialize(params: &Value) -> Self {
+        Self {
+            name: params["clientInfo"]["name"].as_str().map(str::to_owned),
+            asks: params["capabilities"]["elicitation"].is_object(),
+        }
+    }
+}
+
 struct Bridge {
     token: String,
     port: u16,
@@ -62,6 +78,8 @@ struct Bridge {
     clients: AtomicUsize,
     /// The region of each client's last snapshot, in which its actions report changes.
     observed: Mutex<HashMap<u64, Value>>,
+    /// What each client said about itself when it connected.
+    hosts: Mutex<HashMap<u64, Host>>,
     /// Until when a paired add-on may still be on its way after the relay started.
     extension_expected_until: Option<tokio::time::Instant>,
 }
@@ -78,6 +96,7 @@ impl Bridge {
             build: tab_relay::build(),
             clients: AtomicUsize::new(0),
             observed: Mutex::new(HashMap::new()),
+            hosts: Mutex::new(HashMap::new()),
             extension_expected_until: None,
         }
     }
@@ -117,8 +136,13 @@ impl Bridge {
     ) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (send, recv) = oneshot::channel();
-        let message =
-            json!({"id":id,"session":session_id,"method":method,"ref":ref_,"value":value});
+        let client = self
+            .hosts
+            .lock()
+            .await
+            .get(&session_id)
+            .and_then(|host| host.name.clone());
+        let message = json!({"id":id,"session":session_id,"method":method,"ref":ref_,"value":value,"client":client});
         {
             // Register and send while holding the connection lock so disconnect
             // cannot drain the pending table between those two operations.
@@ -482,7 +506,11 @@ async fn call_tool(bridge: &Bridge, session_id: u64, name: &str, args: &Value) -
             let work = page_after(bridge, session_id);
             // The action is done. Without this report the agent takes a snapshot instead.
             let page = match tokio::time::timeout(left.min(Duration::from_secs(8)), work).await {
-                Ok(Err(error)) if error.to_string().contains("did not load") => {
+                Ok(Err(error))
+                    if ["did not load", "approval_needed: ", "The person refused"]
+                        .iter()
+                        .any(|reason| error.to_string().contains(reason)) =>
+                {
                     Some(json!({"error":error.to_string()}))
                 }
                 other => other.ok().and_then(Result::ok),
@@ -564,6 +592,14 @@ fn reports_page(name: &str, args: &Value) -> bool {
     }
 }
 
+/// Tabs that the page opened. The add-on reports each of them only once.
+fn opened_tabs(feedback: &Value) -> Vec<Value> {
+    feedback["opened_tabs"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// What changed since this client last looked, or the start of a new document.
 async fn page_after(bridge: &Bridge, client: u64) -> Result<Value> {
     if !bridge
@@ -577,11 +613,13 @@ async fn page_after(bridge: &Bridge, client: u64) -> Result<Value> {
     }
     let started = tokio::time::Instant::now();
     let (mut seen, mut since) = (Value::Null, started);
+    let mut opened = Vec::new();
     loop {
         // During a navigation this waits for the next document.
         let state = bridge
             .call_session(client, "page", None, Some("{\"action\":\"feedback\"}"))
             .await?;
+        opened.extend(opened_tabs(&state));
         let version = json!([state["document_revision"], state["dom_version"]]);
         if version != seen {
             (seen, since) = (version, tokio::time::Instant::now());
@@ -626,6 +664,9 @@ async fn page_after(bridge: &Bridge, client: u64) -> Result<Value> {
     if view["truncated"] == true {
         page["next_offset"] = view["next_offset"].clone();
         page["revision"] = view["revision"].clone();
+    }
+    if !opened.is_empty() {
+        page["opened_tabs"] = json!(opened);
     }
     Ok(page)
 }
@@ -695,6 +736,7 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
     let budget = Duration::from_secs(50);
     let mut result = json!({"completed":steps.len(),"trusted":true});
     let mut expected_lease = None;
+    let mut opened = Vec::new();
     for (index, step) in steps.iter().enumerate() {
         let action = step["action"]
             .as_str()
@@ -737,7 +779,8 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                 let mut input = step.clone();
                 input["action"] = json!(native);
                 input["expected_lease"] = json!(lease);
-                bridge.trusted.execute(bridge, client, &input).await?;
+                let reply = bridge.trusted.execute(bridge, client, &input).await?;
+                opened.extend(opened_tabs(&reply["feedback"]));
             } else if action == "extract" {
                 result["extraction"] = bridge.trusted.extract(bridge, client, step).await?;
             } else if ["read", "wait_for"].contains(&action) {
@@ -756,7 +799,7 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                 if !["navigate", "scroll", "wait"].contains(&action) {
                     bail!("Unsupported trusted run step");
                 }
-                bridge
+                let reply = bridge
                     .call_session(
                         client,
                         "run",
@@ -764,6 +807,7 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
                         Some(&json!({"steps":[step]}).to_string()),
                     )
                     .await?;
+                opened.extend(opened_tabs(&reply["feedback"]));
             }
             Ok::<(), anyhow::Error>(())
         };
@@ -789,6 +833,10 @@ async fn run_trusted(bridge: &Bridge, client: u64, name: &str, args: &Value) -> 
         .call_session(client, "page", None, Some("{\"action\":\"feedback\"}"))
         .await
         .unwrap_or(json!({"unavailable":true,"needs_observation":true}));
+    opened.extend(opened_tabs(&result["feedback"]));
+    if !opened.is_empty() {
+        result["feedback"]["opened_tabs"] = json!(opened);
+    }
     if batch || args["snapshot"] == true {
         result["snapshot"] = bridge.call_session(client, "snapshot", None, None).await?;
     }
@@ -1261,6 +1309,7 @@ async fn main() -> Result<()> {
                 let _ = recorder.stop();
             }
             bridge.observed.lock().await.remove(&client_id);
+            bridge.hosts.lock().await.remove(&client_id);
             let _ = bridge
                 .call_session(client_id, "release_session", None, None)
                 .await;
@@ -1282,6 +1331,7 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let mut replies = BufReader::new(read).lines();
     let mut pending = HashMap::<String, Value>::new();
     let mut recovery = session_recovery::Policy::default();
+    let mut host = None;
     loop {
         let disconnected = tokio::select! {
             line=input.next_line()=>{
@@ -1291,6 +1341,7 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     // Different clients can choose compact/full without restarting it.
                     if message["method"] == "initialize" {
                         profile = tool_catalog::Profile::for_client(message["params"]["clientInfo"]["name"].as_str())?;
+                        host = Some(json!({"jsonrpc":"2.0","method":"relay/host","params":message["params"]}));
                     }
                     if message.get("id").is_some() {
                         let local = if message["method"] == "tools/list" {
@@ -1313,7 +1364,7 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                     }
                     if let Some(reply)=recovery.request(&message) {output.write_all(format!("{reply}\n").as_bytes()).await?;output.flush().await?;continue;}
-                    if let Some(id)=message.get("id"){pending.insert(id.to_string(),message.clone());}
+                    if let Some(id)=message.get("id").filter(|_| message["method"].is_string()){pending.insert(id.to_string(),message.clone());}
                 }
                 write.write_all(format!("{line}\n").as_bytes()).await.is_err()
             }
@@ -1347,6 +1398,10 @@ async fn proxy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             let (read, new_write) = stream.into_split();
             replies = BufReader::new(read).lines();
             write = new_write;
+            // A relay that has just started has not seen this client initialize.
+            if let Some(host) = &host {
+                let _ = write.write_all(format!("{host}\n").as_bytes()).await;
+            }
         }
     }
 }
@@ -1364,6 +1419,7 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let mut stdin = BufReader::new(read).lines();
     let mut deferred = VecDeque::new();
     let mut cancelled = HashSet::new();
+    let mut questions = HashMap::<String, String>::new();
     loop {
         let line = match deferred.pop_front() {
             Some(line) => line,
@@ -1375,14 +1431,27 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
+        if message["method"] == "relay/host" {
+            let host = Host::from_initialize(&message["params"]);
+            bridge.hosts.lock().await.insert(client_id, host);
+        }
         let Some(id) = message.get("id").cloned() else {
             continue;
         };
+        if message.get("method").is_none() {
+            // An answer that came after its question had timed out still counts.
+            if let Some(site) = questions.remove(&id.to_string()) {
+                let _ = decide(&bridge, client_id, &site, &message).await;
+            }
+            continue;
+        }
         let was_cancelled = cancelled.remove(&id.to_string());
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let params = message.get("params").cloned().unwrap_or(json!({}));
         let result = match method {
             "initialize" => {
+                let host = Host::from_initialize(&params);
+                bridge.hosts.lock().await.insert(client_id, host);
                 json!({"protocolVersion":params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),"capabilities":{"tools":{}},"serverInfo":{"name":"callisto-firefox-tab-mcp","version":env!("CARGO_PKG_VERSION")}})
             }
             "relay/shutdown" => std::process::exit(0),
@@ -1391,8 +1460,8 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             }
             "ping" => json!({}),
             "tools/list" => json!({"tools":operation_contracts::catalog()}),
-            "tools/call" => {
-                match if was_cancelled {
+            "tools/call" => 'attempt: loop {
+                break match if was_cancelled {
                     None
                 } else {
                     acquire_operation(
@@ -1405,10 +1474,11 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     .await?
                 } {
                     None => failure(anyhow!("Request cancelled before execution")),
-                    Some(_operation) => {
+                    Some(operation) => {
+                        let mut operation = Some(operation);
                         let name = params.get("name").and_then(Value::as_str).unwrap_or("");
                         if ["callisto_handoff", "callisto_demonstrate"].contains(&name) {
-                            drop(_operation);
+                            operation.take();
                         }
                         let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
                         let mut dropped = false;
@@ -1466,11 +1536,58 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         }
                         match outcome {
                             Ok(result) => text(result),
-                            Err(error) => failure(error),
+                            Err(error) => {
+                                let asks = bridge
+                                    .hosts
+                                    .lock()
+                                    .await
+                                    .get(&client_id)
+                                    .is_some_and(|host| host.asks);
+                                let site = site_to_approve(&error).filter(|_| asks && !dropped);
+                                let Some(site) = site else {
+                                    break failure(error);
+                                };
+                                // Other agents go on while the person decides.
+                                drop(operation);
+                                let question = json!(format!(
+                                    "callisto-question-{}",
+                                    bridge.next_id.fetch_add(1, Ordering::Relaxed)
+                                ));
+                                let request =
+                                    site_question(&question, &bridge, client_id, &site).await;
+                                stdout.write_all(format!("{request}\n").as_bytes()).await?;
+                                stdout.flush().await?;
+                                questions.insert(question.to_string(), site.clone());
+                                let answer = tokio::time::timeout(
+                                    Duration::from_secs(45),
+                                    next_answer(
+                                        &mut stdin,
+                                        &mut deferred,
+                                        &mut cancelled,
+                                        &id,
+                                        &question,
+                                    ),
+                                )
+                                .await;
+                                let Ok(answer) = answer else {
+                                    break failure(error);
+                                };
+                                questions.remove(&question.to_string());
+                                let Some(answer) = answer? else {
+                                    break failure(anyhow!("Request cancelled before execution"));
+                                };
+                                match decide(&bridge, client_id, &site, &answer).await {
+                                    Ok(Some(true)) if nothing_ran(name, &arguments, &error) => continue 'attempt,
+                                    Ok(Some(true)) => failure(anyhow!("The person allowed {site}. Earlier steps already ran and were not repeated. Inspect the page and continue from there.")),
+                                    Ok(Some(false)) => failure(anyhow!("The person refused agent access to {site}. Continue without it.")),
+                                    Ok(None) => failure(error),
+                                    Err(error) => failure(error),
+                                }
+                            }
                         }
                     }
-                }
-            }
+                };
+            },
             _ => {
                 let reply = json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}});
                 stdout.write_all(format!("{reply}\n").as_bytes()).await?;
@@ -1483,6 +1600,67 @@ async fn serve_mcp<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         stdout.flush().await?;
     }
     Ok(())
+}
+
+/// The site that the person has to approve before this call can continue.
+fn site_to_approve(error: &anyhow::Error) -> Option<String> {
+    let message = error.to_string();
+    let (_, rest) = message.split_once("approval_needed: \"")?;
+    Some(rest.split_once('"')?.0.to_owned())
+}
+/// Whether the call stopped at the question before it did anything, so that it can run again.
+fn nothing_ran(name: &str, arguments: &Value, error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    (message.starts_with("approval_needed: ") || message.starts_with("Run stopped at step 1 "))
+        && !(name == "callisto_extract" && arguments.get("paginate").is_some())
+}
+async fn site_question(id: &Value, bridge: &Bridge, client: u64, site: &str) -> Value {
+    let host = bridge.hosts.lock().await.get(&client).cloned();
+    let name = host.and_then(|host| host.name);
+    let message = format!(
+        "Allow {} to use {site} in your browser? It can read the site and act on it with your login. This holds until you stop agent access or close the browser.",
+        name.as_deref().unwrap_or("this agent")
+    );
+    json!({"jsonrpc":"2.0","id":id,"method":"elicitation/create","params":{"message":message,"requestedSchema":{"type":"object","properties":{}}}})
+}
+/// Passes the answer to the browser. A question that was closed without an answer decides nothing.
+async fn decide(bridge: &Bridge, client: u64, site: &str, answer: &Value) -> Result<Option<bool>> {
+    let allowed = match answer["result"]["action"].as_str() {
+        Some("accept") => true,
+        Some("decline") => false,
+        _ => return Ok(None),
+    };
+    let decision = json!({"site":site,"allowed":allowed}).to_string();
+    bridge
+        .call_session(client, "site_decision", None, Some(&decision))
+        .await?;
+    Ok(Some(allowed))
+}
+/// Waits for the reply to `question`. Returns nothing if the host cancels the call `id`.
+async fn next_answer<R: AsyncRead + Unpin>(
+    input: &mut tokio::io::Lines<BufReader<R>>,
+    deferred: &mut VecDeque<String>,
+    cancelled: &mut HashSet<String>,
+    id: &Value,
+    question: &Value,
+) -> Result<Option<Value>> {
+    loop {
+        let Some(line) = input.next_line().await? else {
+            bail!("MCP client disconnected while a question was open");
+        };
+        let message = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
+        if message["method"] == "notifications/cancelled" {
+            let target = &message["params"]["requestId"];
+            if target == id {
+                return Ok(None);
+            }
+            cancelled.insert(target.to_string());
+        } else if message.get("method").is_none() && message.get("id") == Some(question) {
+            return Ok(Some(message));
+        } else if message.get("id").is_some() {
+            deferred.push_back(line);
+        }
+    }
 }
 
 async fn acquire_operation<R: AsyncRead + Unpin>(
@@ -1673,6 +1851,181 @@ mod tests {
         assert!(receive.try_recv().is_err());
         drop(lines);
         task.await.unwrap().unwrap();
+    }
+
+    const INITIALIZE: &str = "{\"id\":0,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"claude-code\"},\"capabilities\":{\"elicitation\":{}}}}\n";
+    const APPROVAL: &str = "approval_needed: \"bank.test\". The person decides about each site.";
+    async fn refuse(bridge: &Bridge, request: &Value, reason: &str) {
+        let id = request["id"].as_u64().unwrap();
+        let reply = bridge.pending.lock().await.remove(&id).unwrap();
+        reply.send(Err(reason.to_owned())).unwrap();
+    }
+    type Agent = tokio::io::Lines<BufReader<tokio::io::DuplexStream>>;
+    async fn reply(agent: &mut Agent) -> Value {
+        serde_json::from_str(&agent.next_line().await.unwrap().unwrap()).unwrap()
+    }
+    async fn say(agent: &mut Agent, message: Value) {
+        let line = format!("{message}\n");
+        agent
+            .get_mut()
+            .get_mut()
+            .write_all(line.as_bytes())
+            .await
+            .unwrap();
+    }
+    fn call(id: u64, name: &str, arguments: Value) -> Value {
+        json!({"id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}})
+    }
+    /// An agent whose call `id` 1 needs the person, up to the question in its chat.
+    async fn asked(
+        bridge: &Arc<Bridge>,
+        receive: &mut mpsc::UnboundedReceiver<Value>,
+        call: Value,
+        reason: &str,
+    ) -> (Agent, Value) {
+        let (client, _task) = serve(bridge, Arc::default(), 101);
+        let mut agent = BufReader::new(client).lines();
+        agent
+            .get_mut()
+            .get_mut()
+            .write_all(INITIALIZE.as_bytes())
+            .await
+            .unwrap();
+        reply(&mut agent).await;
+        say(&mut agent, call).await;
+        let command = receive.recv().await.unwrap();
+        assert_eq!(command["client"], "claude-code");
+        refuse(bridge, &command, reason).await;
+        let question = reply(&mut agent).await;
+        assert_eq!(question["method"], "elicitation/create");
+        let text = question["params"]["message"].as_str().unwrap();
+        assert!(text.starts_with("Allow claude-code to use bank.test "));
+        (agent, question["id"].clone())
+    }
+    async fn decision(bridge: &Bridge, receive: &mut mpsc::UnboundedReceiver<Value>) -> Value {
+        let command = receive.recv().await.unwrap();
+        assert_eq!(command["method"], "site_decision");
+        respond(bridge, &command, json!({})).await;
+        serde_json::from_str(command["value"].as_str().unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_call_continues_after_the_person_allows_the_site() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let snapshot = call(1, "callisto_snapshot", json!({}));
+        let (mut agent, question) = asked(&bridge, &mut receive, snapshot, APPROVAL).await;
+        say(
+            &mut agent,
+            json!({"id":question,"result":{"action":"accept","content":{}}}),
+        )
+        .await;
+        assert_eq!(
+            decision(&bridge, &mut receive).await,
+            json!({"site":"bank.test","allowed":true})
+        );
+        let again = receive.recv().await.unwrap();
+        assert_eq!(again["method"], "snapshot");
+        respond(&bridge, &again, json!({"text":"balance"})).await;
+        let answer = reply(&mut agent).await;
+        assert_eq!(answer["id"], 1);
+        assert!(answer.to_string().contains("balance"));
+    }
+
+    #[tokio::test]
+    async fn steps_that_ran_before_the_question_are_not_repeated() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let steps = json!({"steps":[{"action":"click","ref":"ax-1"},{"action":"navigate","url":"https://bank.test/"}]});
+        let reason = format!(
+            "Run stopped at step 2 (navigate); earlier steps may have completed: {APPROVAL}"
+        );
+        let run = call(1, "callisto_run", steps);
+        let (mut agent, question) = asked(&bridge, &mut receive, run, &reason).await;
+        say(
+            &mut agent,
+            json!({"id":question,"result":{"action":"accept"}}),
+        )
+        .await;
+        decision(&bridge, &mut receive).await;
+        let answer = reply(&mut agent).await.to_string();
+        assert!(answer.contains("Earlier steps already ran"), "{answer}");
+        assert!(receive.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_refusal_or_a_closed_question_ends_the_call() {
+        for (action, expected) in [
+            ("decline", "The person refused agent access to bank.test"),
+            ("cancel", "approval_needed"),
+        ] {
+            let (bridge, _) = fixture().await;
+            let mut receive = attach(&bridge).await;
+            let snapshot = call(1, "callisto_snapshot", json!({}));
+            let (mut agent, question) = asked(&bridge, &mut receive, snapshot, APPROVAL).await;
+            say(
+                &mut agent,
+                json!({"id":question,"result":{"action":action}}),
+            )
+            .await;
+            if action == "decline" {
+                assert_eq!(decision(&bridge, &mut receive).await["allowed"], false);
+            }
+            let answer = reply(&mut agent).await;
+            assert_eq!(answer["result"]["isError"], true);
+            assert!(answer.to_string().contains(expected), "{answer}");
+            assert!(receive.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_host_that_cannot_ask_gets_the_reason_at_once() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let (client, _task) = serve(&bridge, Arc::default(), 101);
+        let mut agent = BufReader::new(client).lines();
+        say(&mut agent, call(1, "callisto_snapshot", json!({}))).await;
+        let command = receive.recv().await.unwrap();
+        refuse(&bridge, &command, APPROVAL).await;
+        let answer = reply(&mut agent).await;
+        assert_eq!(answer["id"], 1);
+        assert!(answer.to_string().contains("approval_needed"));
+    }
+
+    #[tokio::test]
+    async fn other_requests_and_a_cancellation_are_kept_while_the_question_is_open() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let snapshot = call(1, "callisto_snapshot", json!({}));
+        let (mut agent, _) = asked(&bridge, &mut receive, snapshot, APPROVAL).await;
+        say(&mut agent, json!({"id":2,"method":"ping"})).await;
+        say(
+            &mut agent,
+            json!({"method":"notifications/cancelled","params":{"requestId":1}}),
+        )
+        .await;
+        let cancelled = reply(&mut agent).await;
+        assert_eq!(cancelled["id"], 1);
+        assert!(cancelled.to_string().contains("Request cancelled"));
+        assert_eq!(reply(&mut agent).await["id"], 2);
+        assert!(receive.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_comes_late_still_counts() {
+        let (bridge, _) = fixture().await;
+        let mut receive = attach(&bridge).await;
+        let snapshot = call(1, "callisto_snapshot", json!({}));
+        let (mut agent, question) = asked(&bridge, &mut receive, snapshot, APPROVAL).await;
+        // Nobody answers for 45 seconds.
+        let answer = reply(&mut agent).await;
+        assert!(answer.to_string().contains("approval_needed"));
+        say(
+            &mut agent,
+            json!({"id":question,"result":{"action":"accept"}}),
+        )
+        .await;
+        assert_eq!(decision(&bridge, &mut receive).await["allowed"], true);
     }
 
     #[tokio::test(start_paused = true)]

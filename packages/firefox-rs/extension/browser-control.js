@@ -44,7 +44,7 @@ async function activateBrowserTab(id,session,owner){
   await browser.windows.update(tab.windowId,{focused:true,...(window.state==='minimized'?{state:'normal'}:{})});session.guard(owner);
   return tab;
 }
-// Makes a tab usable without taking the focus from the window that the person works in.
+// Lets the person see a tab, without taking the focus from the window that they work in.
 async function showBrowserTab(id,session,owner){
   const tab=await browser.tabs.get(id);session.guard(owner);
   const window=await browser.windows.get(tab.windowId);session.guard(owner);
@@ -75,6 +75,10 @@ async function browserControl(args, session, owner) {
   }
   const id = () => { if (!Number.isSafeInteger(args.tab_id) || args.tab_id < 0) throw new Error('tab_id is required.'); return args.tab_id; };
   const summary = t => ({id:t.id,windowId:t.windowId,url:t.url,title:t.title,active:t.active,cookieStoreId:t.cookieStoreId,pinned:t.pinned,hidden:!!t.hidden});
+  // The whole history or all bookmarks belong to no single site that the person could allow.
+  if(askSites && fullBrowserAccess && ['bookmarks_search','history_search','downloads_search'].includes(args.action))throw new Error('The person decides about each site, so agents cannot search history, bookmarks or downloads.');
+  if(args.url!==undefined)requireSite(args.url,session.client);
+  if(args.action==='screenshot' && askSites && session.selected!==null){requireSite((await browser.tabs.get(session.selected)).url,session.client);session.guard(owner);}
   switch (args.action) {
     case 'tab_name': {
       if(typeof args.tab_name!=='string'||!args.tab_name.trim()||args.tab_name.length>100)throw new Error('tab_name must be 1–100 characters.');
@@ -98,7 +102,7 @@ async function browserControl(args, session, owner) {
     }
     case 'tab_select': {
       await session.claimTab(id(),owner);
-      const tab=await showBrowserTab(id(),session,owner);
+      const tab=await browser.tabs.get(id());session.guard(owner);
       await session.share(tab.id,owner); return {...summary(tab),shared:true};
     }
     case 'tab_navigate': {
@@ -107,7 +111,6 @@ async function browserControl(args, session, owner) {
       // The old page still answers until the new one loads. Share it first, so that
       // navigate makes later commands wait. A page that cannot be shared cannot answer.
       if(fullBrowserAccess && /^https?:/.test(before.url)){
-        await showBrowserTab(before.id,session,owner);
         const failure=await session.share(before.id,owner).then(()=>null,error=>error);
         if(!failure){
           await session.executeCommand({method:'navigate',value:url},socket);
@@ -118,7 +121,7 @@ async function browserControl(args, session, owner) {
         owner=session.owner;
       }
       const tab=await browser.tabs.update(id(),{url});session.guard(owner);
-      if(fullBrowserAccess){await showBrowserTab(tab.id,session,owner);await session.share(tab.id,owner);}
+      if(fullBrowserAccess)await session.share(tab.id,owner);
       return {...summary(tab),shared:fullBrowserAccess};
     }
     case 'window_close': {
@@ -142,14 +145,16 @@ async function browserControl(args, session, owner) {
       return {windowId:window.id,tabs:window.tabs.map(summary),shared:attach};
     }
     case 'tab_create': {
-      const options = {url:tabUrl(args.url),active:true};
+      const options = {url:tabUrl(args.url),active:false};
       if(args.window_id!==undefined){if(!Number.isSafeInteger(args.window_id)||args.window_id<0)throw new Error('window_id must be a nonnegative integer.');options.windowId=args.window_id;}
       const store=await creationStore(args, session);if(store)options.cookieStoreId=store;
       session.guard(owner);
       const tab = await browser.tabs.create(options);
       session.guard(owner);
+      await session.joinGroup(tab.id);session.guard(owner);
       const attach=fullBrowserAccess&&/^https?:/.test(options.url);
-      if(fullBrowserAccess){await showBrowserTab(tab.id,session,owner);if(attach)await session.share(tab.id,owner);else await session.stop();}
+      if(attach)await session.share(tab.id,owner);
+      else if(fullBrowserAccess)await session.stop();
       return {...summary(tab),shared:attach};
     }
     case 'tab_close': await session.claimTab(id(),owner);session.guard(owner);await browser.tabs.remove(id()); return {closed:true};
@@ -168,14 +173,14 @@ async function browserControl(args, session, owner) {
     }
     default: {
       if (session.selected === null) throw new Error('Select or share a tab first.');
-      const tab = await browser.tabs.get(session.selected);
-      const [active] = await browser.tabs.query({active:true,windowId:tab.windowId});
-      session.guard(owner);
-      if (active?.id !== session.selected) throw new Error('The controlled tab is not active.');
       if (args.action === 'screenshot') {
         const format=args.format ?? 'jpeg';
         if(!['jpeg','png'].includes(format))throw new Error('Screenshot format must be jpeg or png.');
-        return {dataUrl:await browser.tabs.captureVisibleTab(tab.windowId,{format,...(format==='jpeg'?{quality:70}:{})})};
+        const dataUrl=await browser.tabs.captureTab(session.selected,{format,...(format==='jpeg'?{quality:70}:{})});
+        session.guard(owner);
+        // The tab can have moved to another site in the meantime.
+        if(askSites)requireSite((await browser.tabs.get(session.selected)).url,session.client);
+        return {dataUrl};
       }
       if (args.action === 'back') await browser.tabs.goBack(session.selected);
       else if (args.action === 'forward') await browser.tabs.goForward(session.selected);

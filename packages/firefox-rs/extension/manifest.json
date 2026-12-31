@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Callisto Tab Bridge (Experimental)",
-  "version": "0.4.0",
+  "version": "0.4.5",
   "description": "Let your AI agent use Firefox or Zen through a local Callisto session.",
   "browser_specific_settings": {
     "gecko": {
@@ -23,6 +23,7 @@
     "activeTab",
     "storage",
     "webNavigation",
+    "tabGroups",
     "contextualIdentities"
   ],
   "optional_permissions": [

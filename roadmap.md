@@ -20,7 +20,7 @@ The source installer defaults to the Firefox/Zen bridge and can register an
 MCP host. Broader store-upgrade and platform validation remain release gates.
 
 Finished work is in the [README](README.md) and [changelog](CHANGELOG.md).
-Inactive tabs and persistent workers are still
+Persistent workers are still
 [planned](docs/background-agent-work-plan.md). Minimized windows, Wayland and
 broader real-site and repeated trials also remain open.
 
@@ -74,7 +74,7 @@ notices; do not redistribute its outputs as if they were MIT-only.
 
 ## Path to 1.0
 
-Callisto remains experimental. The 0.4.0 alpha packages the current runtime for
+Callisto remains experimental. The 0.4.5 alpha packages the current runtime for
 Linux x64 testers; its extension is unsigned and temporary. The isolated
 Chromium MCP runtime works, and the Rust Firefox/Zen existing-tab bridge and
 separate BiDi runtime are implemented experiments. The bridge has pairing,

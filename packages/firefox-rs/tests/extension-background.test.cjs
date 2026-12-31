@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function fixture(executeScript = async () => {}, siteAccess = false, saved = {}, clock = Date) {
-  let listener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener, grantListener, connectListener;
+  let listener, updateListener, removeListener, domListener, commitListener, focusListener, permissionListener, grantListener, connectListener, targetListener, createdListener, activatedListener;
   const messages = [];
   class Socket {
     static OPEN = 1;
@@ -17,7 +17,7 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
   }
   const browser = {
     storage:{local:{get:async () => ({...saved}),set:async values => {Object.assign(saved,values);},remove:async key => {delete saved[key];}}},
-    webNavigation:{getAllFrames:async()=>[{frameId:0,parentFrameId:-1},{frameId:7,parentFrameId:0}],onDOMContentLoaded:{addListener(fn){domListener=fn;}},onCommitted:{addListener(fn){commitListener=fn;}}},
+    webNavigation:{getAllFrames:async()=>[{frameId:0,parentFrameId:-1},{frameId:7,parentFrameId:0}],onDOMContentLoaded:{addListener(fn){domListener=fn;}},onCommitted:{addListener(fn){commitListener=fn;}},onCreatedNavigationTarget:{addListener(fn){targetListener=fn;}}},
     windows:{get:async()=>({}),update:async()=>{},onFocusChanged:{addListener(fn){focusListener=fn;}}},
     runtime:{onMessage:{addListener(fn) { listener = fn; }},onConnect:{addListener(fn){connectListener=fn;}}},
     browserAction:{setBadgeText:async () => {}},
@@ -28,6 +28,7 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
       executeScript,
       update:async id=>({id,active:true,windowId:1}),
       sendMessage:async (_id, m) => { if (m.type === 'action') return {value:{ok:true}}; return {value:true}; },
+      onCreated:{addListener(fn){createdListener=fn;}},onActivated:{addListener(fn){activatedListener=fn;}},
       onRemoved:{addListener(fn){removeListener=fn;}}, onUpdated:{addListener(fn){ updateListener = fn; }}
     }
   };
@@ -35,9 +36,12 @@ function fixture(executeScript = async () => {}, siteAccess = false, saved = {},
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/browser-control.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/network.js'),'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../extension/background.js'),'utf8'), context);
-  return {listener,updateListener,domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p),permissionsAdded:()=>grantListener(),connected:port=>connectListener(port)};
+  return {listener,updateListener,tabCreated:tab=>createdListener(tab),tabActivated:event=>activatedListener(event),tabTargeted:event=>targetListener(event),domListener,commitListener,Socket,messages,browser,tabRemoved:id=>removeListener?.(id),focusChanged:id=>focusListener?.(id),permissionsRemoved:p=>permissionListener?.(p),permissionsAdded:()=>grantListener(),connected:port=>connectListener(port)};
 }
 const code = `127.0.0.1:1234#${'a'.repeat(64)}`;
+
+// Values from the add-on's own context have other prototypes.
+const plain=value=>JSON.parse(JSON.stringify(value));
 
 test('a runtime without the session protocol is rejected instead of silently sharing targets',async()=>{
   const saved={};const {listener,Socket}=fixture(async()=>{},false,saved);
@@ -85,7 +89,7 @@ test('pairing requires server confirmation and stop prevents further sharing', a
   await ws.receive({id:1,method:'status'});
   assert.match(messages.at(-1).result.lease_id,/^[0-9]+$/);
   const {lease_id,...publicStatus}=messages.at(-1).result;
-  assert.deepEqual(publicStatus,{connected:true,fullAccess:false,execution:{mode:'shared-tab',focusPolicy:'user-controlled',paused:false},sharing:true,active:true,ready:true,continuous:false,browserAccess:false,capabilities:{trustedInput:false,trustedBinding:true,frames:'all',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true}});
+  assert.deepEqual(publicStatus,{connected:true,fullAccess:false,execution:{mode:'shared-tab',focusPolicy:'user-controlled',paused:false},sharing:true,active:true,ready:true,continuous:false,browserAccess:false,capabilities:{trustedInput:false,trustedBinding:true,frames:'all',playwrightExecution:false,run:true,extract:true,snapshotPagination:true,runFormControls:true,selectorWait:true,targetedObservation:true,networkInspection:true,backgroundWindow:true,fullBrowserControl:true,canonicalActions:true,focusedSnapshot:true,scopedDiff:true,shortRefs:true,drag:true,recording:true,demonstration:true,namedTabs:true,hiddenTabs:true,siteApproval:true}});
   await listener({type:'stop'});
   const {connected,shared_tabs}=await listener({type:'ui-status'});assert.deepEqual({connected,shared_tabs},{connected:true,shared_tabs:0});
 });
@@ -333,11 +337,22 @@ function fullAccessFixture(){
  let nextTab=100,nextWindow=10;
  f.browser.tabs.show=async id=>{f.changes.push({type:'show',id});f.tabs.get(id).hidden=false;};
  f.browser.tabs.create=async opts=>{
-  const t={id:nextTab++,windowId:opts.windowId??1,active:true,pinned:false,cookieStoreId:opts.cookieStoreId??'firefox-default',url:opts.url};
-  for(const other of f.tabs.values())if(other.windowId===t.windowId)other.active=false;
+  const t={id:nextTab++,windowId:opts.windowId??1,active:opts.active!==false,pinned:false,cookieStoreId:opts.cookieStoreId??'firefox-default',url:opts.url,openerTabId:opts.openerTabId};
+  if(t.active)for(const other of f.tabs.values())if(other.windowId===t.windowId)other.active=false;
   f.tabs.set(t.id,t);f.changes.push({type:'create-tab',...opts});return {...t};
  };
  f.browser.tabs.remove=async id=>{f.tabs.delete(id);};
+ f.browser.tabs.move=async(id,opts)=>{f.changes.push({type:'move',id,...opts});Object.assign(f.tabs.get(id),{windowId:opts.windowId});};
+ f.groups=new Map();let nextGroup=500;
+ f.browser.tabs.group=async({tabIds,groupId,createProperties})=>{
+  groupId??=nextGroup++;if(!f.groups.has(groupId))f.groups.set(groupId,{id:groupId,windowId:createProperties.windowId});
+  for(const id of tabIds)f.tabs.get(id).groupId=groupId;return groupId;
+ };
+ f.browser.tabGroups={
+  get:async id=>{if(!f.groups.has(id))throw Error('Group gone');return {...f.groups.get(id)};},
+  query:async({windowId})=>[...f.groups.values()].filter(group=>group.windowId===windowId).map(group=>({...group})),
+  update:async(id,opts)=>Object.assign(f.groups.get(id),opts),
+ };
  f.browser.windows.getAll=async()=>[...f.windows.values()];
  const moveTab=f.browser.windows.create;
  f.browser.windows.create=async opts=>{
@@ -365,12 +380,13 @@ test('full mode adopts the active page, selects pinned hidden tabs and shares ne
  await ws.receive({id:2,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,42);
  f.tabs.get(99).pinned=true;f.tabs.get(99).hidden=true;
  await ws.receive({id:3,session:101,method:'browser',value:JSON.stringify({action:'tab_select',tab_id:99})});assert.equal(f.messages.at(-1).result.shared,true);
- await ws.receive({id:4,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,99);assert.equal(f.tabs.get(99).hidden,false);
+ await ws.receive({id:4,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,99);
+ assert.equal(f.tabs.get(99).hidden,true);assert.equal(f.tabs.get(42).active,true);
  f.windows.set(2,{id:2,focused:false,state:'minimized'});
  await ws.receive({id:5,session:101,method:'browser',value:JSON.stringify({action:'tab_create',window_id:2,url:'https://example.test/new'})});
  const created=f.messages.at(-1).result;assert.equal(created.shared,true);assert.equal(created.windowId,2);
  await ws.receive({id:6,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,created.id);
- assert.equal(f.windows.get(2).state,'normal');assert.equal(f.windows.get(2).focused,true);
+ assert.equal(f.windows.get(2).state,'minimized');assert.equal(f.windows.get(2).focused,false);
  await ws.receive({id:7,session:101,method:'browser',value:JSON.stringify({action:'window_create',url:'https://example.test/window'})});
  const window=f.messages.at(-1).result;assert.equal(window.shared,true);
  await ws.receive({id:8,session:101,method:'snapshot'});assert.equal(f.messages.at(-1).result.tab,window.tabs[0].id);
@@ -400,12 +416,12 @@ test('a command that arrives while the pairing is saved waits for it',async()=>{
  assert.equal(f.messages.at(-1).result.connected,true);
 });
 
-test('full mode reactivates its selected tab after a human switches tabs',async()=>{
+test('full mode keeps working in its tab behind the tab a human switched to',async()=>{
  const f=fullAccessFixture(),ws=await pairFixture(f);await f.listener({type:'full-access',enabled:true});
  await ws.receive({id:1,session:101,method:'snapshot'});
  f.tabs.get(42).active=false;f.tabs.get(99).active=true;
  await ws.receive({id:2,session:101,method:'snapshot'});
- assert.equal(f.messages.at(-1).result.tab,42);assert.equal(f.tabs.get(42).active,true);
+ assert.equal(f.messages.at(-1).result.tab,42);assert.equal(f.tabs.get(42).active,false);assert.equal(f.tabs.get(99).active,true);
 });
 
 test('full mode creates blank tabs without retaining the previous page as an action target',async()=>{
@@ -709,8 +725,8 @@ async function allowedFixture(){
  const f=fullAccessFixture(),pairing=f.listener({type:'pair',code,full:true});await new Promise(setImmediate);
  const ws=f.Socket.last;ws.open();await ws.receive({type:'paired',protocol:2});await pairing;
  let id=0;
- return {...f,ws,ask:async(session,method,value)=>{
-  const number=++id;await f.Socket.last.receive({id:number,session,method,...(value===undefined?{}:{value:typeof value==='string'?value:JSON.stringify(value)})});
+ return {...f,ws,ask:async(session,method,value,client)=>{
+  const number=++id;await f.Socket.last.receive({id:number,session,method,client,...(value===undefined?{}:{value:typeof value==='string'?value:JSON.stringify(value)})});
   return f.messages.find(message=>message.id===number);
  },full:async()=>(await f.listener({type:'ui-status'})).full_access,reconnect:async()=>{
   f.Socket.last.close();const again=f.listener({type:'pair',code});await new Promise(setImmediate);
@@ -779,4 +795,127 @@ test('full access returns after a background task ends',async()=>{
  const [task]=(await f.listener({type:'ui-status'})).background_tasks;assert.equal(task.tab_id,42);
  await f.ask(101,'status');assert.equal(await f.full(),false);
  await f.listener({type:'background-control',tab_id:42,action:'take-back'});assert.equal(await f.full(),true);
+});
+
+const settled=()=>new Promise(done=>setTimeout(done,5));
+// A page opens a tab: the browser reports it, brings it forward and names the page it came from.
+async function pageOpens(f,{id,openerTabId,windowId=1},...events){
+ const front=[...f.tabs.values()].find(tab=>tab.windowId===windowId&&tab.active);
+ if(front)front.active=false;
+ const tab={id,windowId,active:true,pinned:false,url:`https://example.test/opened-${id}`,openerTabId};f.tabs.set(id,tab);
+ for(const event of events)({
+  created:()=>f.tabCreated({...tab}),
+  activated:()=>f.tabActivated({tabId:id,previousTabId:front?.id,windowId}),
+  targeted:()=>f.tabTargeted({sourceTabId:openerTabId,tabId:id}),
+ })[event]();
+ await settled();return tab;
+}
+async function twoTabs(f){
+ // The agent works in tab 99, the person looks at tab 42.
+ assert.equal((await f.ask(101,'browser',{action:'tab_select',tab_id:99},'codex')).result.shared,true);
+}
+const openedBy=async(f,session)=>(await f.ask(session,'page',{action:'feedback'},'codex')).result.opened_tabs;
+
+test('a tab that the page of an agent opens stays behind and is reported to the agent once',async()=>{
+ for(const events of [['created','activated','targeted'],['created','targeted','activated'],['created','activated']]){
+  const f=await allowedFixture();await twoTabs(f);
+  const tab=await pageOpens(f,{id:300,openerTabId:99},...events);
+  assert.equal(f.tabs.get(42).active,true,events.join());assert.equal(tab.active,false);
+  assert.equal(f.groups.get(tab.groupId).title,'Callisto · codex');
+  assert.deepEqual(plain(await openedBy(f,101)),[{tab_id:300,url:'https://example.test/opened-300'}],events.join());
+  assert.equal(await openedBy(f,101),undefined);
+ }
+});
+
+test('a window that the page of an agent opens becomes a tab next to it',async()=>{
+ const f=await allowedFixture();await twoTabs(f);f.windows.set(7,{id:7,focused:true,state:'normal'});
+ const tab=await pageOpens(f,{id:301,windowId:7},'created');
+ f.tabTargeted({sourceTabId:99,tabId:301});await settled();
+ assert.equal(tab.windowId,1);assert.equal((await openedBy(f,101))[0].tab_id,301);
+});
+
+test('tabs that the person opens come to the front as usual',async()=>{
+ const f=await allowedFixture();await twoTabs(f);
+ // From their own page.
+ const own=await pageOpens(f,{id:302,openerTabId:42},'created','activated','targeted');
+ assert.equal(own.active,true);assert.equal(own.groupId,undefined);assert.equal(await openedBy(f,101),undefined);
+ // From the page of the agent, while they look at it.
+ await f.browser.tabs.update(99,{active:true});
+ assert.equal((await pageOpens(f,{id:303,openerTabId:99},'created','activated')).active,true);
+});
+
+test('each agent gets its own labelled tab group and finds it again',async()=>{
+ const f=await allowedFixture(),create=async(session,client)=>{
+  const {result}=await f.ask(session,'browser',{action:'tab_create',url:'https://example.test/'},client);
+  assert.equal(f.tabs.get(42).active,true);return f.groups.get(f.tabs.get(result.id).groupId);
+ };
+ const first=await create(101,'codex');assert.equal(first.title,'Callisto · codex');
+ assert.equal((await create(101,'codex')).id,first.id);
+ assert.equal((await create(202,'codex')).title,'Callisto · codex 2');
+ assert.equal((await create(303,'claude-code')).title,'Callisto · claude-code');
+ await f.ask(101,'release_session');
+ assert.equal((await create(404,'opencode')).title,'Callisto · opencode');assert.equal(f.groups.size,4);
+ await f.ask(303,'release_session');
+ assert.equal((await create(505,'claude-code')).title,'Callisto · claude-code');assert.equal(f.groups.size,4);
+});
+
+test('a browser without tab groups still opens tabs',async()=>{
+ const f=await allowedFixture();delete f.browser.tabGroups;delete f.browser.tabs.group;
+ assert.equal((await f.ask(101,'browser',{action:'tab_create',url:'https://example.test/'})).result.shared,true);
+});
+
+test('with site approval an agent uses a site only after the person allows it',async()=>{
+ const f=await allowedFixture(),sites=async()=>plain((await f.listener({type:'ui-status'})).sites);
+ const read=()=>f.ask(101,'snapshot',undefined,'codex'),actions=()=>f.sent.filter(message=>message.type==='action').length;
+ await f.listener({type:'ask-sites',enabled:true});
+ const before=actions();
+ assert.match((await read()).error,/^approval_needed: "example\.test"\./);assert.equal(actions(),before);
+ assert.deepEqual(await sites(),[{site:'example.test',allowed:null,client:'codex'}]);
+ await f.listener({type:'site-decision',site:'example.test',allowed:true});
+ assert.equal((await read()).result.tab,42);
+ await f.listener({type:'site-decision',site:'example.test',allowed:false});
+ assert.match((await read()).error,/^The person refused agent access to example\.test/);
+ // An agent cannot pass on a decision that nobody asked for, or change one.
+ await f.ask(101,'site_decision',{site:'example.test',allowed:true});await f.ask(101,'site_decision',{site:'bank.test',allowed:true});
+ assert.match((await read()).error,/refused/);assert.equal((await sites()).length,1);
+ // The addresses and pictures of other sites are covered too.
+ const tabs=f.tabs.size;
+ for(const [method,value] of [['navigate','https://bank.test/'],['browser',{action:'tab_create',url:'https://bank.test/'}],['browser',{action:'window_create',url:'https://bank.test/'}],['run',{steps:[{action:'navigate',url:'https://bank.test/'}]}]])
+  assert.match((await f.ask(101,method,value,'codex')).error,/approval_needed: "bank\.test"/,method);
+ assert.equal(f.tabs.size,tabs);
+ assert.match((await f.ask(101,'browser',{action:'screenshot'})).error,/refused/);
+ // Browser facilities that bypass the add-on learn about the site from the status.
+ assert.match((await f.ask(101,'status')).result.site_error,/refused/);
+ assert.match((await f.ask(101,'browser',{action:'history_search',query:'x'})).error,/decides about each site/);
+ // The answer from the agent's chat counts for a site that waits.
+ await f.ask(101,'site_decision',{site:'bank.test',allowed:true});
+ assert.equal((await sites()).find(({site})=>site==='bank.test').allowed,true);
+});
+
+test('site decisions end with Stop, with a forgotten pairing and when approval is switched',async()=>{
+ for(const message of [{type:'stop'},{type:'forget'},{type:'ask-sites',enabled:true}]){
+  const f=await allowedFixture();await f.listener({type:'ask-sites',enabled:true});
+  await f.listener({type:'site-decision',site:'example.test',allowed:true});
+  await f.listener(message);const status=await f.listener({type:'ui-status'});
+  assert.equal(status.sites.length,0,message.type);assert.equal(status.ask_sites,true,message.type);
+ }
+});
+
+test('the choice to approve sites survives a browser restart',async()=>{
+ const saved={};const first=fixture(async()=>{},true,saved);
+ await first.listener({type:'ask-sites',enabled:true});assert.equal(saved.callistoAskSites,true);
+ const second=fixture(async()=>{},true,saved);await settled();
+ assert.equal((await second.listener({type:'ui-status'})).ask_sites,true);
+});
+
+test('an allowed page that redirects to another site is not read before the person decides',async()=>{
+ const f=await allowedFixture();await f.listener({type:'ask-sites',enabled:true});
+ await f.listener({type:'site-decision',site:'example.test',allowed:true});
+ assert.equal((await f.ask(101,'snapshot')).result.tab,42);
+ await f.ask(101,'navigate','https://example.test/leave');
+ const before=f.sent.filter(message=>message.type==='action').length;
+ const reading=f.ask(101,'snapshot');await settled();
+ f.tabs.get(42).url='https://bank.test/';f.domListener({tabId:42,frameId:0});
+ assert.match((await reading).error ?? 'read',/approval_needed: "bank\.test"/);
+ assert.equal(f.sent.filter(message=>message.type==='action').length,before);
 });

@@ -1,8 +1,10 @@
 # Background work in Zen and Firefox
 
 The extension can keep one tab of yours in its own agent window while
-you work in another window. This is an experimental feature. It does not
-enable native input in an inactive tab inside your work window.
+you work in another window. This is an experimental feature. From add-on version
+0.4.5 you rarely need it: with full access, agents already work
+[in tabs behind yours](full-browser-control.md#work-beside-your-agents). Use it to
+limit an agent to one tab, or to watch it in a window of its own.
 The [published AMO add-on](published-extension.md) includes these controls;
 install its matching local bridge to use them.
 

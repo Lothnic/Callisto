@@ -59,6 +59,7 @@ jobs:
           node packages/firefox-rs/tests/native-improvements.mjs
           node packages/firefox-rs/tests/frames.mjs
           node packages/firefox-rs/tests/connect.mjs
+          node packages/firefox-rs/tests/hidden-tabs.mjs
           # The test also runs the source of an older published add-on.
           git fetch --depth=1 origin dca1195af6553088fbd3910cd4fdded5da64cf2d 8df6ce1242fd3315e2ac4b4dfad58ebea6838a51
           node packages/firefox-rs/tests/published-extension.mjs

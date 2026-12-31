@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.4.5
 
 - Give agents full access when a person connects the add-on. There is no separate step to share a tab. The browser still asks the person to confirm the permissions once.
 - Keep full access after the browser or the bridge restarts, and keep **Stop agent access** in force until the person allows access again.
 - Leave existing pairings as they are: after the update, choose **Allow full access** once.
 - Open a new tab when an agent without a tab navigates, instead of replacing the page that the person is on. Refuse a tab that another agent uses.
 - Select, create and navigate tabs without taking the focus from the person's window. `tab_activate` and `window_create` still bring a window forward.
+- Let agents work in tabs behind the one the person looks at, also several agents at once. Screenshots, waits and input work there. Before, each agent brought its own tab to the front.
+- Put the tabs of each agent in a tab group with its name, such as `Callisto · codex`.
+- Keep tabs and pop-up windows that an agent's page opens with the agent, behind the person's tab, and report them to the agent as `opened_tabs`.
+- Add **Ask me before agents use a new site**, which is off at first. The question appears in the agent's chat when the host supports it, and otherwise in the popup. While it is on, agents cannot search history, bookmarks or downloads.
+- Load a tab that the browser had unloaded when an agent selects it.
 - Move single-tab sharing to **Limit agents to one tab** in the popup, and remove the page menu entry and its `menus` permission.
 - Leave the title alone on a page that keeps rewriting it, such as one that keeps an unread count first. Before, the page and the `[Callisto]` marker rewrote the title without end, which hung the tab and could use all memory.
 

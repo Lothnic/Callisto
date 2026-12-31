@@ -1,6 +1,6 @@
 # Full browser control
 
-From add-on version 0.5.0, connecting the add-on gives your agents full access.
+From add-on version 0.4.5, connecting the add-on gives your agents full access.
 They can use all website tabs, and you do not share tabs one by one.
 
 ## Connect
@@ -38,9 +38,9 @@ separate window.
 - List tabs and windows exposed by the browser extension APIs.
 - Open a page in a tab of their own. An agent that has no tab yet gets a new one
   when it navigates, so your page stays open.
-- Activate existing tabs across windows, restore minimized windows and show
-  hidden tabs when the browser exposes them. Pinned tabs can be selected.
-- Select and attach to a website tab.
+- Select and attach to a website tab, also a pinned, hidden or unloaded one, and
+  work in it while you look at another tab.
+- Bring a tab and its window forward with `tab_activate`.
 - Create tabs in a chosen window or create a new window. Website tabs are
   attached automatically in full mode; their default cookie session is inherited
   from the selected tab. Optional agent containers still use a separate login.
@@ -50,11 +50,47 @@ separate window.
 - Transfer a tab from another agent session by selecting it. The previous
   session's lease is revoked before the new session receives page control.
 
-Agents can switch the active tab of a window. They do not bring that window forward,
-except to show a hidden tab or a minimized window, or with `tab_activate` and
-`window_create`. Two agents that work in one window switch its tab back and
-forth. Use [prepared background work](background-work.md) to keep an agent in a
-separate, unfocused window.
+## Work beside your agents
+
+Agents work in tabs behind the one you look at, and several agents can do so at
+the same time. The tabs that an agent opens are in a tab group with its name,
+such as `Callisto · codex`. Your own tabs stay where they are when an agent
+selects them. You can look at an agent's tab at any time.
+
+When a page of an agent opens a tab or a pop-up window, it stays behind your tab
+and joins the agent's group. The agent gets its ID in `opened_tabs`. If you are
+looking at the agent's tab yourself, new tabs come to the front as usual.
+
+Three things still come to the front: `tab_activate`, `window_create`, and
+`callisto_handoff`, which asks you to do something on the page.
+
+Limits:
+
+- Browsers slow the timers of a page that you do not see to about one per second.
+  Callisto's own waits are not slowed, but a page that uses timers or animations
+  can take longer.
+- With trusted input, a click on a link that opens a new tab can show that tab for
+  a moment before yours returns.
+
+## Decide about each site
+
+Choose **Ask me before agents use a new site** in the popup. An agent then needs
+your answer before it reads a site, acts on it or opens it. The question appears
+in the agent's chat if the agent's program supports questions from tools (MCP
+elicitation). Otherwise the agent tells you, and you choose **Allow** or
+**Refuse** in the popup.
+
+- An answer counts for all agents, until you choose **Stop agent access** or close
+  the browser. **Ask again** in the popup withdraws it.
+- A different subdomain or port is a different site, except for `www.`.
+- While this is on, agents cannot search history, bookmarks or downloads, because
+  those belong to no single site.
+- An allowed page can contain frames of other sites, and agents can read those.
+- Agents can still list the addresses and titles of your open tabs.
+
+This is not a barrier against a program on your computer: the agent's program
+passes on your answer. It protects against an agent that goes to a site you did
+not expect.
 
 Example calls:
 
@@ -69,7 +105,7 @@ Example calls:
 ```
 
 These are `callisto_browser` arguments. `tab_select` attaches the page and returns
-`shared:true`; `tab_activate` activates the tab, releases the
+`shared:true`; `tab_activate` shows the tab, releases the
 currently controlled one and returns `shared:false`.
 Blank tabs return `shared:false` until navigated to an accessible website.
 `callisto_status.fullAccess` reports whether the mode is active;
@@ -82,8 +118,8 @@ Firefox-protected pages such
 as `about:addons` and addons.mozilla.org still cannot be read through content
 scripts under default browser settings. `tab_activate` can focus such an existing
 tab without claiming that its content is readable. Zen may omit inactive workspace
-tabs from extension APIs; showing ordinary hidden tabs cannot reveal an ID that
-the browser never exposes. Private windows follow the browser's extension-access
+tabs from extension APIs, and Callisto cannot use a tab that the browser does not
+list. Private windows follow the browser's extension-access
 settings. Trusted native input still requires an explicitly configured debugging
 endpoint, and network inspection keeps its separate permission and origin scope.
 
