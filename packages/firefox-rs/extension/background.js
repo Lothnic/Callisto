@@ -410,7 +410,7 @@ async function share(tabId,expectedOwner,{keepBackground=false}={}) {
   try {
   const hasSiteAccess = await browser.permissions.contains({origins:['<all_urls>']});
   const deadline=Date.now()+8000;
-  let mainScope=null;
+  let mainScope=null,loaded=false;
   // The browser unloads tabs that were not used for long.
   if(tab.discarded)await browser.tabs.reload(tab.id);
   while(true) {
@@ -421,7 +421,10 @@ async function share(tabId,expectedOwner,{keepBackground=false}={}) {
       mainScope=reply?.ref_scope ?? null;break;
     } catch(error) {
       const pending=await browser.tabs.get(tab.id);
-      if(Date.now()>=deadline || !(tab.discarded || pending.status==='loading' || pending.url==='about:blank'))throw error;
+      // The page can finish loading after the attempt failed, so only a failure on a page
+      // that had already loaded counts.
+      if(Date.now()>=deadline || loaded)throw error;
+      loaded=!(tab.discarded || pending.status==='loading' || pending.url==='about:blank');
       await new Promise(resolve=>setTimeout(resolve,50));
     }
   }

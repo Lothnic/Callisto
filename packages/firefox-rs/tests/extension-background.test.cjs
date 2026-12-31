@@ -205,6 +205,21 @@ test('initial about:blank navigation is retried before sharing',async()=>{
 });
 
 
+test('a page that finishes loading right after a failed attempt is still shared',async()=>{
+  // The first attempt meets the blank page of a new tab. The page is there when the add-on looks.
+  let attempts=0;const f=fixture(async()=>{if(++attempts===1)throw new Error('Missing host permission for the tab');});
+  f.browser.tabs.get=async id=>({id,active:true,windowId:1,status:'complete',url:'https://example.test/'});
+  await connect(f);
+  assert.match((await f.listener({type:'share'})).message,/shared/);assert.equal(attempts,2);
+});
+
+test('a page that does not allow add-ons is refused without a long wait',async()=>{
+  let attempts=0;const f=fixture(async()=>{attempts++;throw new Error('Missing host permission for the tab');});
+  f.browser.tabs.get=async id=>({id,active:true,windowId:1,status:'complete',url:'https://addons.mozilla.org/'});
+  await connect(f);
+  assert.match((await f.listener({type:'share'})).message,/Missing host permission/);assert(attempts<=2,`${attempts} attempts`);
+});
+
 test('nested extraction respects the enclosing absolute deadline', async()=>{
   let now=0, page=0, clicks=0;
   const {listener,Socket,messages,browser}=fixture(async()=>{},true,{}, {now:()=>now});

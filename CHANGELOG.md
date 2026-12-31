@@ -15,6 +15,7 @@
 - Move single-tab sharing to **Limit agents to one tab** in the popup, and remove the page menu entry and its `menus` permission.
 - Leave the title alone on a page that keeps rewriting it, such as one that keeps an unread count first. Before, the page and the `[Callisto]` marker rewrote the title without end, which hung the tab and could use all memory.
 - Tell the agent that a frame is covered or moving when the last check runs out of time, instead of that the page did not respond.
+- Share a new tab or window whose page finishes loading just after the first attempt, instead of failing with "Missing host permission for the tab".
 
 ## 0.4.0
 
