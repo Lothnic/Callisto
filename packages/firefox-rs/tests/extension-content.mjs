@@ -309,5 +309,24 @@ try {
     assert.equal(await rival.title(),free);
     await rival.close();
   }
+  // The parent of a frame says why a click cannot work, and then stops answering. The reason
+  // counts, also when the timer of the last check ends just before the deadline.
+  const outer=await browser.newPage();
+  await outer.route('**/*',route=>route.fulfill({contentType:'text/html',body:route.request().url().includes('shop')?'<iframe src="http://bank.test/"></iframe>':'<button>Pay</button>'}));
+  await outer.goto('http://shop.test/');
+  await outer.frameLocator('iframe').getByRole('button').waitFor();
+  const inner=outer.frames()[1];
+  await inner.evaluate(()=>{
+    let asked=0;const timer=window.setTimeout.bind(window);window.setTimeout=(work,ms)=>timer(work,ms>100?ms-5:ms);
+    window.browser={runtime:{getFrameId:()=>7,onMessage:{addListener(fn){window.callistoListener=fn;}},connect(){
+      let answer;return {disconnect(){},onDisconnect:{addListener(){}},onMessage:{addListener(fn){answer=fn;}},
+        postMessage(){if(!asked++)timer(()=>answer({error:'Frame is covered or outside the parent viewport.'}),0);}};
+    }}};
+  });
+  await inner.addScriptTag({path:fileURLToPath(new URL('../extension/content.js',import.meta.url))});
+  const ask=message=>inner.evaluate(m=>window.callistoListener(m),message);
+  const pay=(await ask({type:'action',method:'snapshot'})).value.text.match(/\[(ax-\d+)\]/)[1];
+  assert.match((await ask({type:'action',method:'click',ref:pay})).error,/^Frame is covered/);
+  await outer.close();
   console.log('DOM bridge checks passed (disposable Chromium).');
 } finally { await browser.close(); }
